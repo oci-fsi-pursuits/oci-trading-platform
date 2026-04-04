@@ -1,0 +1,10 @@
+rootProject.name = 'machu-picchu'
+
+include 'exchange:common'
+include 'exchange:matching-engine'
+include 'exchange:gateway'
+include 'exchange:mcp-server'
+include 'exchange:ws-bridge'
+include 'exchange:load-generator'
+include 'exchange:cluster'
+include 'exchange:archive'

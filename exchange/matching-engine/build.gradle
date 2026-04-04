@@ -1,0 +1,16 @@
+plugins {
+  id 'java'
+  id 'application'
+}
+
+dependencies {
+  implementation project(':exchange:common')
+
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+  testImplementation "org.openjdk.jmh:jmh-core:${rootProject.ext.jmhVersion}"
+  testAnnotationProcessor "org.openjdk.jmh:jmh-generator-annprocess:${rootProject.ext.jmhVersion}"
+}
+
+application {
+  mainClass = 'exchange.engine.MatchingEngineMain'
+}

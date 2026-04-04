@@ -1,0 +1,9 @@
+plugins {
+  id 'java'
+}
+
+dependencies {
+  implementation project(':exchange:common')
+
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+}

@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+                   package="exchange.sbe"
+                   id="1"
+                   version="1"
+                   semanticVersion="1.0.0"
+                   description="Machu Picchu Exchange SBE Schema"
+                   byteOrder="littleEndian">
+
+  <!-- ═══════════════════════════════════════════════════════════
+       Type definitions
+       ═══════════════════════════════════════════════════════════ -->
+
+  <types>
+    <!-- Message header: present on every message -->
+    <composite name="messageHeader" description="Message identifiers and length of message root">
+      <type name="blockLength" primitiveType="uint16"/>
+      <type name="templateId"  primitiveType="uint16"/>
+      <type name="schemaId"    primitiveType="uint16"/>
+      <type name="version"     primitiveType="uint16"/>
+    </composite>
+
+    <!-- Fixed-point price: raw value * 10^-8 (satoshi precision for crypto) -->
+    <type name="price" primitiveType="int64" description="Fixed-point price, 8 decimal places"/>
+
+    <!-- Quantity: raw value * 10^-8 -->
+    <type name="quantity" primitiveType="int64" description="Fixed-point quantity, 8 decimal places"/>
+
+    <!-- Nanosecond timestamp from System.nanoTime() or epoch nanos -->
+    <type name="timestampNs" primitiveType="int64" description="Nanosecond timestamp"/>
+
+    <!-- Order ID: monotonically increasing, assigned by gateway -->
+    <type name="orderId" primitiveType="int64"/>
+
+    <!-- Agent ID: identifies the MCP trading agent -->
+    <type name="agentId" primitiveType="int32" description="0 = no agent (direct order)"/>
+
+    <!-- Sequence number for gap detection -->
+    <type name="sequenceNumber" primitiveType="int64"/>
+
+    <!-- Source identifier for heartbeats -->
+    <type name="sourceId" primitiveType="int32"/>
+
+    <!-- Balance/equity as fixed-point -->
+    <type name="money" primitiveType="int64" description="Fixed-point USD amount, 8 decimal places"/>
+  </types>
+
+  <!-- ═══════════════════════════════════════════════════════════
+       Enumerations
+       ═══════════════════════════════════════════════════════════ -->
+
+  <types>
+    <enum name="Side" encodingType="uint8">
+      <validValue name="BUY">0</validValue>
+      <validValue name="SELL">1</validValue>
+    </enum>
+
+    <enum name="OrderType" encodingType="uint8">
+      <validValue name="LIMIT">0</validValue>
+      <validValue name="MARKET">1</validValue>
+    </enum>
+
+    <enum name="Symbol" encodingType="uint8">
+      <validValue name="BTC_USD">0</validValue>
+      <validValue name="ETH_USD">1</validValue>
+    </enum>
+
+    <enum name="OrderStatus" encodingType="uint8">
+      <validValue name="NEW">0</validValue>
+      <validValue name="PARTIALLY_FILLED">1</validValue>
+      <validValue name="FILLED">2</validValue>
+      <validValue name="CANCELLED">3</validValue>
+      <validValue name="REJECTED">4</validValue>
+    </enum>
+
+    <enum name="RejectReason" encodingType="uint8">
+      <validValue name="NONE">0</validValue>
+      <validValue name="INSUFFICIENT_BALANCE">1</validValue>
+      <validValue name="INVALID_PRICE">2</validValue>
+      <validValue name="INVALID_QUANTITY">3</validValue>
+      <validValue name="BACKPRESSURE">4</validValue>
+      <validValue name="ORDER_NOT_FOUND">5</validValue>
+      <validValue name="UNKNOWN">6</validValue>
+    </enum>
+  </types>
+
+  <!-- ═══════════════════════════════════════════════════════════
+       Messages
+       Stream 1001: Gateway → Engine (OrderEntry, CancelRequest)
+       Stream 1002: Engine → Gateway (ExecutionReport, CancelAck, CancelReject)
+       Stream 1003: Engine → Dashboard (MarketDataSnapshot)
+       Stream 1004: MCP → Engine (OrderEntry with agentId)
+       Stream 1005: Engine → MCP (PositionUpdate, AccountSnapshot)
+       Stream 1006: LoadGen → Gateway (OrderEntry)
+       ═══════════════════════════════════════════════════════════ -->
+
+  <!-- id=1: Submitted by gateway or load generator to matching engine -->
+  <sbe:message name="OrderEntry" id="1" description="New order submission">
+    <field name="orderId"     id="1" type="orderId"/>
+    <field name="agentId"     id="2" type="agentId"/>
+    <field name="symbol"      id="3" type="Symbol"/>
+    <field name="side"        id="4" type="Side"/>
+    <field name="orderType"   id="5" type="OrderType"/>
+    <field name="price"       id="6" type="price"/>
+    <field name="quantity"    id="7" type="quantity"/>
+    <field name="ingestNs"    id="8" type="timestampNs" description="T1: ingest timestamp"/>
+    <field name="publishNs"   id="9" type="timestampNs" description="T2: publish to Aeron timestamp"/>
+  </sbe:message>
+
+  <!-- id=2: Cancel an existing order -->
+  <sbe:message name="CancelRequest" id="2" description="Order cancel request">
+    <field name="orderId"     id="1" type="orderId"/>
+    <field name="agentId"     id="2" type="agentId"/>
+    <field name="symbol"      id="3" type="Symbol"/>
+    <field name="timestampNs" id="4" type="timestampNs"/>
+  </sbe:message>
+
+  <!-- id=3: Matching engine reports order state changes -->
+  <sbe:message name="ExecutionReport" id="3" description="Order execution report">
+    <field name="orderId"           id="1"  type="orderId"/>
+    <field name="agentId"           id="2"  type="agentId"/>
+    <field name="symbol"            id="3"  type="Symbol"/>
+    <field name="side"              id="4"  type="Side"/>
+    <field name="orderType"         id="5"  type="OrderType"/>
+    <field name="price"             id="6"  type="price"/>
+    <field name="quantity"          id="7"  type="quantity"/>
+    <field name="filledQuantity"    id="8"  type="quantity"/>
+    <field name="remainingQuantity" id="9"  type="quantity"/>
+    <field name="lastFillPrice"     id="10" type="price" description="Price of the last fill"/>
+    <field name="lastFillQuantity"  id="11" type="quantity" description="Quantity of the last fill"/>
+    <field name="status"            id="12" type="OrderStatus"/>
+    <field name="rejectReason"      id="13" type="RejectReason"/>
+    <field name="publishNs"         id="14" type="timestampNs" description="T2: order publish timestamp"/>
+    <field name="matchNs"           id="15" type="timestampNs" description="T3: match timestamp"/>
+    <field name="egressNs"          id="16" type="timestampNs" description="T4: egress timestamp"/>
+  </sbe:message>
+
+  <!-- id=4: Cancel acknowledged -->
+  <sbe:message name="CancelAck" id="4" description="Cancel acknowledged">
+    <field name="orderId"     id="1" type="orderId"/>
+    <field name="symbol"      id="2" type="Symbol"/>
+    <field name="timestampNs" id="3" type="timestampNs"/>
+  </sbe:message>
+
+  <!-- id=5: Cancel rejected -->
+  <sbe:message name="CancelReject" id="5" description="Cancel rejected">
+    <field name="orderId"     id="1" type="orderId"/>
+    <field name="symbol"      id="2" type="Symbol"/>
+    <field name="reason"      id="3" type="RejectReason"/>
+    <field name="timestampNs" id="4" type="timestampNs"/>
+  </sbe:message>
+
+  <!-- id=6: Top-of-book snapshot for dashboard -->
+  <sbe:message name="MarketDataSnapshot" id="6" description="Market data snapshot">
+    <field name="symbol"             id="1"  type="Symbol"/>
+    <field name="bestBidPrice"       id="2"  type="price"/>
+    <field name="bestBidQuantity"    id="3"  type="quantity"/>
+    <field name="bestAskPrice"       id="4"  type="price"/>
+    <field name="bestAskQuantity"    id="5"  type="quantity"/>
+    <field name="lastTradePrice"     id="6"  type="price"/>
+    <field name="lastTradeQuantity"  id="7"  type="quantity"/>
+    <field name="lastTradeNs"        id="8"  type="timestampNs"/>
+    <field name="sequenceNumber"     id="9"  type="sequenceNumber"/>
+    <field name="timestampNs"        id="10" type="timestampNs"/>
+  </sbe:message>
+
+  <!-- id=7: Heartbeat for liveness detection -->
+  <sbe:message name="Heartbeat" id="7" description="Component heartbeat">
+    <field name="sourceId"       id="1" type="sourceId"/>
+    <field name="sequenceNumber" id="2" type="sequenceNumber"/>
+    <field name="timestampNs"    id="3" type="timestampNs"/>
+  </sbe:message>
+
+  <!-- id=8: Agent position update (Engine → MCP, stream 1005) -->
+  <sbe:message name="PositionUpdate" id="8" description="Agent position and PnL">
+    <field name="agentId"           id="1" type="agentId"/>
+    <field name="symbol"            id="2" type="Symbol"/>
+    <field name="quantity"          id="3" type="quantity" description="Signed: positive=long, negative=short"/>
+    <field name="averageEntryPrice" id="4" type="price"/>
+    <field name="unrealizedPnl"     id="5" type="money"/>
+    <field name="realizedPnl"       id="6" type="money"/>
+    <field name="timestampNs"       id="7" type="timestampNs"/>
+  </sbe:message>
+
+  <!-- id=9: Agent account snapshot (Engine → MCP, stream 1005) -->
+  <sbe:message name="AccountSnapshot" id="9" description="Agent account summary">
+    <field name="agentId"       id="1" type="agentId"/>
+    <field name="balance"       id="2" type="money" description="Available cash"/>
+    <field name="equity"        id="3" type="money" description="Balance + unrealized PnL"/>
+    <field name="unrealizedPnl" id="4" type="money"/>
+    <field name="timestampNs"   id="5" type="timestampNs"/>
+  </sbe:message>
+
+</sbe:messageSchema>
