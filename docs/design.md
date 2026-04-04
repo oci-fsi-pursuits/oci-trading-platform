@@ -131,12 +131,13 @@ Critical for achieving target latency numbers on bare metal:
 ### Deployment Flow
 
 ```
+0. ./scripts/build.sh                    # Gradle shadowJar (fat JARs) + npm build (dashboard)
 1. terraform init && terraform apply     # Provision OCI infrastructure
 2. ansible-playbook -i inventory/oci.yml playbooks/base.yml      # OS tuning
 3. ansible-playbook -i inventory/oci.yml playbooks/exchange.yml   # Deploy exchange
-4. ansible-playbook -i inventory/oci.yml playbooks/dashboard.yml  # Deploy dashboard
+4. ansible-playbook -i inventory/oci.yml playbooks/dashboard.yml  # Deploy dashboard + ws-bridge
 5. ansible-playbook -i inventory/oci.yml playbooks/loadgen.yml    # Deploy load gen
-6. ./scripts/validate.sh                 # Pre-demo health check
+6. ./scripts/validate.sh                 # Pre-demo health check (includes /status page)
 ```
 
 Ansible dynamic inventory pulls instance IPs from Terraform state via `terraform output -json`. Single command wrapper: `./scripts/deploy-all.sh` runs the full sequence.
@@ -226,19 +227,53 @@ This separation means the trading agent doesn't need to know anything about Aero
 
 **Approach A: Vertical Slice** — build up layer by layer, with each layer independently demoable.
 
+### Phase 0.5: Benchmark Spike (Week 0, parallel with networking spike)
+**Goal:** Prove the core latency number before building anything else
+
+- **Stripped Benchmark:** Run matching engine + synthetic load generator on a single BM.Optimized3.36. No gateway, no dashboard, no Terraform automation. SSH into bare metal, run the JAR, measure P99 matching latency (T3-T2).
+- **Pass/Fail Gate:** If sub-100µs P99 doesn't hold on isolated hardware, investigate before proceeding. If it does, Phase 1 proceeds with confidence.
+- **Benchmark Methodology:** Open-loop load generation at fixed rate. Pre-allocated order arrays (no GC during measurement). HdrHistogram with coordinated omission correction via `recordValueWithExpectedInterval()`. Warmup: 30s. Measurement window: 60s. Workload mix: 60% limit orders, 20% market orders, 20% cancels. Clock source: `System.nanoTime()`. Book seeded with 1000 resting orders per side before measurement.
+
+**Demoable output:** "Matching engine P99 = Xµs on BM.Optimized3.36. Core number validated."
+
 ### Phase 1: Single-Node Exchange (Week 1-3)
 **Goal:** Live order book on one OCI bare-metal instance
 
 - **SBE Schema Design:** Define message schemas upfront — OrderEntry, ExecutionReport, CancelAck, CancelReject, MarketDataSnapshot, Heartbeat. This is a prerequisite for all other components and a meaningful piece of work. Deliver as a standalone artifact before wiring components together.
-- **Matching Engine:** Custom Java CLOB (evaluate `exchange-core` in pre-Phase-1 spike; default to custom if integration takes >2 days). BTC-USD and ETH-USD pairs. Price-time priority. Supports limit orders, market orders, cancels.
+- **Matching Engine:** Custom Java CLOB (evaluate `exchange-core` in 1-week spike with defined pass/fail criteria — see Next Steps; default to custom if evaluation fails). BTC-USD and ETH-USD pairs. Price-time priority. Supports limit orders, market orders, cancels.
 - **Backpressure Strategy:** When Aeron `Publication.offer()` returns a negative value (back-pressured), the matching engine logs the event, increments a backpressure counter visible on the dashboard, and retries with a busy-spin (no sleep). Orders are never silently dropped — if backpressure persists beyond 10ms, the order is rejected with an error and surfaced on the dashboard. This ensures demo credibility (no phantom lost orders).
 - **Market Data Ingest:** Coinbase Advanced Trade websocket feed. Normalize to internal SBE-encoded order format. Ingest gateway publishes to Aeron channel. Reconnect logic with exponential backoff on disconnect. Heartbeat monitoring with automatic fallback to replay mode when live feed is unavailable.
-- **Synthetic Load Generator:** Configurable order generator for benchmarking independent of live feeds. Supports burst mode (spike to N orders/sec) and sustained mode (constant rate).
-- **Aeron Transport:** Single embedded media driver. Publisher (ingest gateway) → Subscriber (matching engine) → Publisher (execution reports + market data out).
+- **Synthetic Load Generator:** Configurable order generator for benchmarking independent of live feeds. Supports burst mode (spike to N orders/sec) and sustained mode (constant rate). Open-loop design: sends at fixed rate regardless of responses. Pre-allocates all test orders before burst to avoid GC during measurement. Default input for all benchmarks (Coinbase feed used for live demo mode only).
+- **Aeron Transport:** Single embedded media driver. Publisher (ingest gateway) → Subscriber (matching engine) → Publisher (execution reports + market data out). All Aeron config centralized in `exchange-config.properties`, Ansible-templated with Terraform outputs (stream IDs, endpoints, buffer sizes).
+- **WS Bridge:** Separate module (`exchange/ws-bridge/`) deployed on the dashboard VM. Subscribes to Aeron UDP market data stream (BEST_EFFORT, stream 1003) and serves WebSocket to the React dashboard. Aggregates updates at ~60fps to avoid overwhelming the browser during high-throughput benchmarks.
 - **Serialization:** Simple Binary Encoding (SBE) for all internal messages. Zero-allocation hot path.
 - **Timestamping:** Nanosecond timestamps at 4 points: ingest (T1), publish (T2), match (T3), egress (T4). Two latency measurements reported: **matching latency** = T3-T2 (matching engine only, primary benchmark), **end-to-end latency** = T4-T1 (full pipeline including ingest and serialization).
-- **Web Dashboard:** Real-time order book depth visualization, trade tape, and rolling P50/P99/P999 latency histogram. WebSocket from Java backend to browser. React or vanilla JS frontend.
+- **Web Dashboard:** React + Lightweight Charts + WebSocket. Dark theme (deep navy/black background, #0a0a0f). Data-dense institutional aesthetic (Bloomberg Terminal meets Apple keynote). No SaaS card grids.
+  - **Layout:** 3-column, 2-row grid with top bar and bottom status bar.
+    - **Top row (the proof):** Order Book depth ladder (30%) | Latency Metrics with headline P99 in large type (35%) | Network Topology SVG + Kill Leader Node button (35%)
+    - **Bottom row (the story):** Trade Tape scrolling (30%) | Competitive Benchmark Overlay (35%) | AI Agent Panel (35%)
+    - **Top bar:** Oracle logo, "Machu Picchu Exchange", symbol selector (BTC-USD/ETH-USD), connection status, Replay Library dropdown, "Start Demo" button, "Export PDF" button
+    - **Bottom bar:** Cost-per-trade comparison strip (OCI vs AWS), system status indicator
+  - **Visual hierarchy:** P99 number (largest text, center) → live order book (left, movement draws eye) → kill button in topology (right, red accent) → competitive overlay (below latency, natural comparison) → agent panel → trade tape + cost calculator
+  - **Colors:** Oracle Red (#C74634) for branding only. Green (#00C853) for bids/buys. Red (#FF1744) for asks/sells. Cyan (#00BCD4) for latency metrics. Amber (#FFC107) for warnings. White/light gray for text on dark.
+  - **Typography:** Monospace (JetBrains Mono) for all numbers and data. Sans-serif (Inter) for labels and UI chrome. P99 headline: 48px+ monospace bold.
+  - **Spacing:** 8px base grid. 16px panel gaps. 24px section padding.
+  - **Viewport:** Desktop-only. Minimum 1280px wide. Below 1280px: centered message "Best viewed on a desktop browser (1280px+)." No responsive breakpoints.
+  - **Accessibility:** Keyboard navigation for guided demo (arrow keys prev/next, Escape to exit). ARIA labels on kill button, interactive controls, and status indicators. Radix UI provides accessible primitives for dropdowns, dialogs, and tooltips. Color contrast: WCAG AA compliant (cyan #00BCD4 on dark #0a0a0f = ~8:1 ratio).
+- **Interaction States:** Every panel has defined loading, empty, error, and active states:
+    - Order Book: skeleton shimmer → "Awaiting market data" (pulsing dot) → "Feed disconnected" (reconnect countdown) → live ladder. Stale (>5s): amber border.
+    - Latency Histogram: "Measuring..." → "No trades yet" → "Engine offline" (red dot) → rolling P50/P99/P999. During warmup: "Warming up (Xs remaining)".
+    - Network Topology: gray circles + "Discovering..." → green nodes with animated edges. Unreachable: red node + "OFFLINE". Election: amber + "ELECTING".
+    - Trade Tape: skeleton lines → "Waiting for first trade..." → "Feed error" → scrolling trades. Gap indicator if trades missed.
+    - AI Agent Panel: "Agent connecting..." → "No agent connected — Connect via MCP" → "Agent disconnected" (last seen timestamp) → live orders/fills/P&L. Connected but idle: "Watching".
+    - Kill Button: always visible in Phase 3. Debounced: disabled for 2s after click. "Kill failed" + retry option on error.
+    - Guided Demo Mode: "Preparing demo..." → step indicator + progress bar. Network drop: "Paused — reconnecting". Step failure: retry/skip options. Implementation: React state machine driven by JSON step definitions (`dashboard/src/demo-steps.json`). Each step: `{panelId, narrationText, durationSeconds, trigger: "auto"|"manual", highlightColor}`. Spotlight/progressive reveal pattern: focused panel at full opacity, all others dimmed to 20%. Narration in semi-transparent bar at bottom (not modal). 8 steps mapping the emotional arc: (1) Order Book "curiosity", (2) Latency "comprehension", (3) Competitive Overlay "impressed", (4) Topology "setup", (5) Kill Button "surprise" (manual trigger), (6) Recovery Explainer "trust", (7) Agent Panel "future", (8) Summary + Export CTA "action". Navigation: prev/next arrows, step dots, keyboard arrows. Auto-advance 8s per step (10s for recovery explainer).
+    - PDF Export: "Generating report..." + progress % → download starts. "Export failed" + retry on error.
+    - /status Page: per-component health checks. Green checkmarks or red + error detail.
 - **Health Check:** `/health` endpoint on the Java backend reporting system readiness (Aeron media driver status, feed connectivity, matching engine state). Pre-demo validation script that confirms all components are operational before starting a customer demo.
+  - **/status page design:** Terminal-style checklist. Dark background, monospace font, single column. Each line: green/red dot + component name + status + response time. Components: Aeron Media Driver, Matching Engine, Coinbase Feed, WS Bridge, Dashboard WS, Aeron Archive (Phase 2), Cluster Nodes (Phase 3). Large "ALL SYSTEMS GO" or "X ISSUES DETECTED" header. Link to main dashboard at top.
+  - **Recovery explainer design:** Horizontal timeline overlay, left-to-right animated reveal over 10 seconds. Steps: Leader Dies (0ms) → Followers Detect → Vote → New Leader → State Replay → Orders Resume. Each step is a circle node with millisecond timestamp. Animated line connects steps sequentially. Overlay on semi-transparent dark backdrop over the dashboard. Dismiss: click anywhere or auto-dismiss after 10s.
+  - **PDF export design:** Dark-themed PDF matching dashboard aesthetic. JetBrains Mono for numbers, Inter for labels. Sections: latency histograms, throughput chart, competitive comparison table, failover timeline (if Phase 3). Oracle logo in header. Single text field for customer name. Generated browser-side via html2pdf.js. Not a white-background corporate template.
 - **OCI Infrastructure:** Single BM.Optimized3.36 bare-metal instance (3.0 GHz base, RDMA-capable). Terraform + Ansible for provisioning and deployment. Application deployed as a fat JAR via systemd service on bare metal (no container layer — avoids virtualization overhead for the benchmark story).
 - **Networking Foundation:** VCN with dedicated subnet for exchange traffic. Security lists tuned for Aeron UDP ports. This single-node phase establishes the Terraform networking module that Phase 3 extends to cluster networks and cross-region peering.
 
@@ -270,15 +305,15 @@ This separation means the trading agent doesn't need to know anything about Aero
 - **Aeron Cluster Cross-Region:** 3 BM.Optimized3.36 instances across intra-continent OCI regions (us-ashburn-1, us-phoenix-1, us-chicago-1). Inter-node RTT ~10-30ms. Aeron Cluster uses unicast (validated in Phase 1 spike).
 - **Consensus:** Raft-based leader election via Aeron Cluster. Matching engine runs on leader node.
 - **State Machine Replication:** All orders and matching engine state replicated across cluster nodes.
-- **Kill Button:** Dashboard button that terminates the leader node's process. **UX flow:** (1) Pre-kill: green status indicator, leader node highlighted on a map, orders flowing. (2) Kill triggered: leader node turns red, "LEADER ELECTION IN PROGRESS" banner, order flow pauses. (3) Recovery: new leader node turns green, "NEW LEADER ELECTED — [node-id] in [Xms]" banner, order flow resumes. (4) Post-recovery: "ZERO ORDERS LOST" confirmation with before/after order count.
+- **Kill Leader Node Button:** Dashboard button that terminates the leader node's Aeron Cluster process. *Note: this kills a process, not an OCI region. The demo is honest about what it shows — Aeron Cluster consensus recovery, not full region failover.* **UX flow:** (1) Pre-kill: green status indicator, leader node highlighted on topology viz, orders flowing. (2) Kill triggered: leader node turns red, "LEADER ELECTION IN PROGRESS" banner, order flow pauses. (3) Recovery: new leader node turns green, "NEW LEADER ELECTED — [node-id] in [Xms]" banner, order flow resumes. (4) Post-recovery: "ZERO ORDERS LOST" confirmation with before/after order count.
 - **Recovery Metrics:** Time-to-recovery displayed prominently. Target: sub-500ms leader election for intra-continent cluster, zero message loss. Note: sub-200ms is aspirational; actual time depends on OCI inter-region latency + Aeron Cluster election rounds.
 - **Terraform Module:** `infra/modules/cross-region/` — provisions bare-metal instances in 3 regions with inter-region VCN peering and Aeron-tuned security lists.
 
-**Demoable output:** "Watch me kill the Ashburn region. [click] New leader in Phoenix in under 500ms. Zero orders lost."
+**Demoable output:** "Watch me kill the leader node. [click] New leader elected in under 500ms. Zero orders lost."
 
 #### Demo Flow (Combined)
 1. Start with Config A (RDMA) — show the latency numbers. "This is what OCI's network fabric does for you."
-2. Switch to Config B (cross-region) — show the kill button. "And when a region goes down, this is what happens."
+2. Switch to Config B (cross-region) — show the kill button. "And when a leader node goes down, this is what happens."
 3. Close with the replay comparison (Phase 2) — deterministic proof that it all holds under real market load.
 
 ### Tech Stack Summary
@@ -290,7 +325,7 @@ This separation means the trading agent doesn't need to know anything about Aero
 | Serialization | SBE (Simple Binary Encoding) |
 | Market Data | Coinbase Advanced Trade WebSocket API |
 | Load Generation | Custom synthetic order generator |
-| Dashboard | React + Lightweight Charts + WebSocket |
+| Dashboard | React + Radix UI + Tailwind CSS + Lightweight Charts + WebSocket |
 | Latency Metrics | HdrHistogram (P50/P99/P999) |
 | Infrastructure | OCI Bare Metal (BM.Optimized3.36 + BM.HPC.E5), Cluster Network (RDMA/RoCE v2) |
 | IaC | Terraform (provisioning) + Ansible (configuration + deployment) |
@@ -331,6 +366,7 @@ machu-picchu/
     gateway/                    # Market data ingest + order gateway
     matching-engine/            # CLOB matching engine
     mcp-server/                 # MCP server for trading agents
+    ws-bridge/                  # Aeron UDP → WebSocket bridge (dashboard VM)
     cluster/                    # Aeron Cluster integration
     archive/                    # Aeron Archive replay
     load-generator/             # Synthetic order generator
@@ -345,12 +381,34 @@ machu-picchu/
   recordings/                   # Pre-recorded market events for offline demos
 ```
 
+## Aeron Channel Topology
+
+All channels configured in `exchange-config.properties`, Ansible-templated with Terraform outputs.
+
+```
+Channel 1: Gateway → Engine         IPC    stream 1001  RELIABLE    OrderEntry, CancelRequest
+Channel 2: Engine → Gateway          IPC    stream 1002  RELIABLE    ExecutionReport, CancelAck, CancelReject
+Channel 3: Engine → Market Data Out  UDP    stream 1003  BEST_EFFORT MarketDataSnapshot (to dashboard VM)
+Channel 4: MCP Server ↔ Engine       IPC    stream 1004  RELIABLE    AgentOrderEntry (MCP→Engine)
+                                     IPC    stream 1005  RELIABLE    PositionUpdate, AccountSnapshot (Engine→MCP)
+Channel 5: Load Generator → Gateway  UDP    stream 1006  RELIABLE    OrderEntry (synthetic load)
+```
+
+**Design decisions:**
+- IPC channels use RELIABLE — components on same machine, back-pressure is acceptable
+- UDP market data (Ch3) uses BEST_EFFORT — dashboard VM cannot back-pressure matching engine
+- WS Bridge on dashboard VM subscribes to Ch3 and serves WebSocket to React dashboard
+
+## JVM Configuration
+
+All exchange JVMs use ZGC (`-XX:+UseZGC`) for sub-1ms GC pauses. Epsilon GC is used only in JMH benchmark tests to verify zero-allocation hot path. The matching engine thread is pinned to isolated cores via `taskset` (Ansible-managed), but GC is JVM-wide, so ZGC ensures non-hot-path allocations (gateway JSON parsing, MCP serialization) don't cause STW pauses on the matching engine thread.
+
 ## Open Questions
 
 1. **BM.Standard.E6.256 RDMA support.** The new E6 Turin shapes have 200 Gbps networking and 4.1 GHz boost — potentially better than BM.Optimized3.36 for both matching engine and cluster networking. Verify Cluster Network/RDMA support during the networking spike.
-2. **Cross-cloud comparison.** Should the demo include running the same workload on AWS/Azure for direct comparison, or just publish OCI numbers with industry benchmarks as reference?
-3. **MCP server authentication.** How do trading agents authenticate? Per-agent API keys? Or open access for demo purposes with configurable auth for production-like scenarios?
-4. **Trading agent account model.** Simulated balances per agent — what's the starting capital? Are there position limits? Can agents go short?
+2. ~~**Cross-cloud comparison.**~~ **RESOLVED:** Use published benchmarks from AWS re:Invent whitepapers, GCP CME partnership announcements, and Aeron.io. Framed as "published industry benchmarks," not "we tested AWS." Oracle Legal review required before customer distribution.
+3. ~~**MCP server authentication.**~~ **RESOLVED:** Open access for demo mode. Configurable per-agent API keys added later via config flag (P2 TODO in TODOS.md).
+4. ~~**Trading agent account model.**~~ **RESOLVED:** $100K simulated starting capital, no position limits, no shorting. Keep it simple for demo.
 
 ## Success Criteria
 
@@ -373,17 +431,18 @@ machu-picchu/
 
 ## Timeline & Risk Buffer
 
+- **Week 0:** Networking spike + exchange-core evaluation (1 week) + Phase 0.5 benchmark spike (parallel)
 - **Phase 1:** 3-4 weeks (includes Terraform + Ansible automation, MCP server, and OS tuning — more scope than original estimate)
 - **Phase 2:** 1-2 weeks
 - **Phase 3:** 2-3 weeks (stretch goal — if Phase 1+2 take 6 weeks, Phase 3 defers to v2)
-- **Total:** 6-9 weeks realistic
+- **Total:** 7-10 weeks realistic (Week 0 + Phases 1-3)
 
 **If Phase 1 takes 4 weeks:** Phase 2 (Archive) still ships. Phase 3 (Cluster failover) becomes a separate follow-up. The demo is still compelling with Phases 1+2 (live exchange + reproducible benchmarks + MCP agent trading).
 
 ## Next Steps
 
 1. **Spike: OCI networking validation** — (a) Provision 2 BM.Optimized3.36 instances in different US regions, test Aeron unicast (cross-region). (b) Provision an OCI Cluster Network with 2 BM.Optimized3.36 in same-AD, measure RDMA inter-node latency. (c) Check if BM.Standard.E6.256 supports Cluster Network/RDMA. All are Phase 3 blockers — validate early.
-2. **Spike: exchange-core evaluation** — clone it, run the benchmarks, assess API fit with Aeron. Decision gate: if integration takes >2 days, build custom CLOB instead.
+2. **Spike: exchange-core evaluation (1 week)** — clone it, run the benchmarks, assess API fit with Aeron. Pass/fail criteria: (a) SBE messages drive matching without intermediate conversion, (b) hot path runs zero-allocation under Epsilon GC, (c) replay with identical input produces byte-for-byte identical output, (d) Aeron `Publication.offer()` callable directly from engine without wrapper overhead. If evaluation fails, build custom CLOB.
 3. **Design SBE schemas** — OrderEntry, ExecutionReport, CancelAck, CancelReject, MarketDataSnapshot, Heartbeat, AgentOrderEntry, PositionUpdate, AccountSnapshot. These are prerequisites for all components including the MCP server.
 4. **Write Terraform base modules** — networking + bare-metal + Ansible dynamic inventory. Provision BM.Optimized3.36 for matching engine, BM.HPC.E5 for load gen.
 5. **Write Ansible base playbook** — OS tuning (hugepages, CPU isolation, IRQ affinity), Java 21+ install, Aeron SHM config.
