@@ -27,13 +27,18 @@ public final class ExchangeMain {
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> RUNNING.set(false)));
 
+        System.out.println("Aeron directory: " + AeronChannels.AERON_DIR);
+
         MediaDriver.Context driverCtx = new MediaDriver.Context()
+                .aeronDirectoryName(AeronChannels.AERON_DIR)
                 .dirDeleteOnStart(true)
                 .dirDeleteOnShutdown(true);
 
-        try (MediaDriver driver = MediaDriver.launchEmbedded(driverCtx)) {
+        @SuppressWarnings("try")
+        MediaDriver driver = MediaDriver.launchEmbedded(driverCtx);
+        try (driver) {
             Aeron.Context aeronCtx = new Aeron.Context()
-                    .aeronDirectoryName(driver.aeronDirectoryName());
+                    .aeronDirectoryName(AeronChannels.AERON_DIR);
 
             try (Aeron aeron = Aeron.connect(aeronCtx)) {
                 Publication execPub = aeron.addPublication(

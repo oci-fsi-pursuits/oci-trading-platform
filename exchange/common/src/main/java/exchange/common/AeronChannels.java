@@ -10,6 +10,13 @@ public final class AeronChannels {
 
     private AeronChannels() {}
 
+    // --- Shared Aeron directory ---
+    // All exchange processes on the same machine must use this directory
+    // so they share the same media driver for IPC communication.
+    public static final String AERON_DIR = System.getProperty(
+            "exchange.aeron.dir",
+            System.getProperty("java.io.tmpdir") + "/machu-picchu-aeron");
+
     // --- Channels ---
     public static final String IPC_CHANNEL = "aeron:ipc";
 

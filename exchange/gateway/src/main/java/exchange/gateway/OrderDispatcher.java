@@ -43,6 +43,8 @@ public final class OrderDispatcher implements FragmentHandler {
         orderEntryDecoder.wrap(buffer, offset + headerLength,
                 orderEntryDecoder.sbeBlockLength(), orderEntryDecoder.sbeSchemaVersion());
 
+        // Re-stamp T2 (publishNs) on receipt — ensures nanoTime() is from this JVM,
+        // critical for accurate cross-process latency measurement.
         engine.newOrder(
                 orderEntryDecoder.orderId(),
                 orderEntryDecoder.agentId(),
@@ -52,7 +54,7 @@ public final class OrderDispatcher implements FragmentHandler {
                 orderEntryDecoder.price(),
                 orderEntryDecoder.quantity(),
                 orderEntryDecoder.ingestNs(),
-                orderEntryDecoder.publishNs()
+                System.nanoTime()
         );
     }
 

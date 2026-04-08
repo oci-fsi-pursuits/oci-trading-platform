@@ -3,7 +3,6 @@ package exchange.wsbridge;
 import exchange.common.AeronChannels;
 import io.aeron.Aeron;
 import io.aeron.Subscription;
-import io.aeron.driver.MediaDriver;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler;
@@ -50,16 +49,13 @@ public final class WsBridgeMain {
         throttleThread.setDaemon(true);
         throttleThread.start();
 
-        // Aeron subscriptions
-        MediaDriver.Context driverCtx = new MediaDriver.Context()
-                .dirDeleteOnStart(true)
-                .dirDeleteOnShutdown(true);
+        // Connect to the exchange's shared Aeron media driver
+        System.out.println("Connecting to Aeron at: " + AeronChannels.AERON_DIR);
 
-        try (MediaDriver driver = MediaDriver.launchEmbedded(driverCtx)) {
-            Aeron.Context aeronCtx = new Aeron.Context()
-                    .aeronDirectoryName(driver.aeronDirectoryName());
+        Aeron.Context aeronCtx = new Aeron.Context()
+                .aeronDirectoryName(AeronChannels.AERON_DIR);
 
-            try (Aeron aeron = Aeron.connect(aeronCtx)) {
+        try (Aeron aeron = Aeron.connect(aeronCtx)) {
                 Subscription execSub = aeron.addSubscription(
                         AeronChannels.IPC_CHANNEL, AeronChannels.STREAM_EXEC_OUT);
                 Subscription mdSub = aeron.addSubscription(
@@ -76,7 +72,6 @@ public final class WsBridgeMain {
                         Thread.onSpinWait();
                     }
                 }
-            }
         } finally {
             throttle.stop();
             server.stop();

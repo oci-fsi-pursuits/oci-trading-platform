@@ -9,7 +9,8 @@ import io.aeron.driver.MediaDriver;
 
 /**
  * Benchmark harness for the exchange. Connects to a running exchange process
- * via Aeron IPC (or can embed its own for single-process testing).
+ * via Aeron IPC using the shared directory, or runs everything in one process
+ * with --embedded.
  *
  * Phases (from design doc):
  * 1. Warmup (30s) — exercise all code paths, let JIT compile
@@ -40,19 +41,22 @@ public final class LoadGeneratorMain {
                 rate, warmupSec, measureSec, embedded);
 
         MediaDriver driver = null;
+        String aeronDir;
+
         if (embedded) {
-            System.out.println("Starting embedded exchange...");
-            // For embedded mode, start exchange in a separate thread
+            System.out.println("Starting embedded media driver...");
             driver = MediaDriver.launchEmbedded(new MediaDriver.Context()
+                    .aeronDirectoryName(AeronChannels.AERON_DIR)
                     .dirDeleteOnStart(true)
                     .dirDeleteOnShutdown(true));
+            aeronDir = driver.aeronDirectoryName();
+        } else {
+            aeronDir = AeronChannels.AERON_DIR;
+            System.out.println("Connecting to exchange at: " + aeronDir);
         }
 
-        String aeronDir = embedded ? driver.aeronDirectoryName() : null;
-        Aeron.Context aeronCtx = new Aeron.Context();
-        if (aeronDir != null) {
-            aeronCtx.aeronDirectoryName(aeronDir);
-        }
+        Aeron.Context aeronCtx = new Aeron.Context()
+                .aeronDirectoryName(aeronDir);
 
         try (Aeron aeron = Aeron.connect(aeronCtx)) {
             Publication orderPub = aeron.addPublication(
@@ -64,8 +68,14 @@ public final class LoadGeneratorMain {
             LoadGenerator loadGen = new LoadGenerator(encoder, BTC_MID_PRICE, BTC_TICK_SIZE);
             LatencyRecorder recorder = new LatencyRecorder();
 
-            // Wait for publication to connect
+            // Wait for publication to connect (with timeout)
+            System.out.println("Waiting for exchange connection...");
+            long deadline = System.nanoTime() + 10_000_000_000L; // 10s timeout
             while (!orderPub.isConnected()) {
+                if (System.nanoTime() > deadline) {
+                    System.err.println("ERROR: Timed out waiting for exchange. Is ExchangeMain running?");
+                    return;
+                }
                 Thread.onSpinWait();
             }
             System.out.println("Connected to exchange.");
