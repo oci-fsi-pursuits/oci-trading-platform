@@ -115,7 +115,8 @@ class OrderDispatcherTest {
         @Override
         public void onFill(long restingOrderId, long aggressorOrderId, int agentId,
                            Symbol symbol, Side side, long fillPrice, long fillQuantity,
-                           long restingRemaining, long aggressorRemaining) {
+                           long restingRemaining, long aggressorRemaining,
+                           long aggressorPublishNs) {
             events.add("FILL:" + restingOrderId + "x" + aggressorOrderId);
         }
 

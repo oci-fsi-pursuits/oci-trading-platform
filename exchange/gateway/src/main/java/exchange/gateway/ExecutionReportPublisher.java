@@ -46,7 +46,8 @@ public final class ExecutionReportPublisher implements ExecutionListener {
     @Override
     public void onFill(long restingOrderId, long aggressorOrderId, int agentId,
                        Symbol symbol, Side side, long fillPrice, long fillQuantity,
-                       long restingRemaining, long aggressorRemaining) {
+                       long restingRemaining, long aggressorRemaining,
+                       long aggressorPublishNs) {
         long matchNs = System.nanoTime();
 
         // Aggressor execution report
@@ -55,7 +56,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 0, aggressorRemaining,
                 fillPrice, fillQuantity,
                 aggressorRemaining == 0 ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED,
-                RejectReason.NONE, matchNs);
+                RejectReason.NONE, aggressorPublishNs, matchNs);
         offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
 
         // Resting order execution report (opposite side)
@@ -65,7 +66,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 0, restingRemaining,
                 fillPrice, fillQuantity,
                 restingRemaining == 0 ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED,
-                RejectReason.NONE, matchNs);
+                RejectReason.NONE, aggressorPublishNs, matchNs);
         offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
 
         publishMarketData(symbol);
@@ -74,10 +75,11 @@ public final class ExecutionReportPublisher implements ExecutionListener {
     @Override
     public void onOrderPlaced(long orderId, int agentId, Symbol symbol, Side side,
                               long price, long remaining) {
+        long now = System.nanoTime();
         encodeExecutionReport(orderId, agentId, symbol, side,
                 OrderType.LIMIT, price, remaining,
                 0, remaining, 0, 0,
-                OrderStatus.NEW, RejectReason.NONE, System.nanoTime());
+                OrderStatus.NEW, RejectReason.NONE, now, now);
         offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
 
         publishMarketData(symbol);
@@ -86,10 +88,11 @@ public final class ExecutionReportPublisher implements ExecutionListener {
     @Override
     public void onOrderRejected(long orderId, int agentId, Symbol symbol, Side side,
                                 RejectReason reason) {
+        long now = System.nanoTime();
         encodeExecutionReport(orderId, agentId, symbol, side,
                 OrderType.NULL_VAL, 0, 0,
                 0, 0, 0, 0,
-                OrderStatus.REJECTED, reason, System.nanoTime());
+                OrderStatus.REJECTED, reason, now, now);
         offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
     }
 
@@ -118,7 +121,8 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                                        OrderType orderType, long price, long quantity,
                                        long filledQuantity, long remainingQuantity,
                                        long lastFillPrice, long lastFillQuantity,
-                                       OrderStatus status, RejectReason reason, long matchNs) {
+                                       OrderStatus status, RejectReason reason,
+                                       long publishNs, long matchNs) {
         execEncoder.wrapAndApplyHeader(buffer, 0, headerEncoder);
         execEncoder.orderId(orderId)
                 .agentId(agentId)
@@ -133,7 +137,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 .lastFillQuantity(lastFillQuantity)
                 .status(status)
                 .rejectReason(reason)
-                .publishNs(0)
+                .publishNs(publishNs)
                 .matchNs(matchNs)
                 .egressNs(System.nanoTime());
     }
