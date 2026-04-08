@@ -5,10 +5,11 @@ plugins {
 
 dependencies {
   implementation project(':exchange:common')
+  implementation project(':exchange:matching-engine')
 
   testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
 }
 
 application {
-  mainClass = 'exchange.gateway.GatewayMain'
+  mainClass = 'exchange.gateway.ExchangeMain'
 }

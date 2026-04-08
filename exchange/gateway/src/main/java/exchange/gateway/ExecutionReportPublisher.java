@@ -1,0 +1,171 @@
+package exchange.gateway;
+
+import exchange.engine.ExecutionListener;
+import exchange.engine.OrderBook;
+import exchange.sbe.*;
+import io.aeron.Publication;
+import org.agrona.concurrent.UnsafeBuffer;
+
+import java.nio.ByteBuffer;
+import java.util.function.Function;
+
+/**
+ * Encodes matching engine events as SBE messages and publishes to Aeron.
+ * Also publishes market data snapshots after each fill.
+ *
+ * Single-threaded — called synchronously by the matching engine during order processing.
+ */
+public final class ExecutionReportPublisher implements ExecutionListener {
+
+    private static final int BUFFER_SIZE = 512;
+    private static final long MAX_BACKPRESSURE_NS = 10_000_000L; // 10ms
+    private static final int HEADER_LENGTH = MessageHeaderEncoder.ENCODED_LENGTH;
+
+    private final Publication execPublication;
+    private final Publication marketDataPublication;
+    private final Function<Symbol, OrderBook> bookLookup;
+
+    // Reusable encode buffer — single-threaded, no contention
+    private final UnsafeBuffer buffer = new UnsafeBuffer(ByteBuffer.allocateDirect(BUFFER_SIZE));
+    private final MessageHeaderEncoder headerEncoder = new MessageHeaderEncoder();
+    private final ExecutionReportEncoder execEncoder = new ExecutionReportEncoder();
+    private final CancelAckEncoder cancelAckEncoder = new CancelAckEncoder();
+    private final CancelRejectEncoder cancelRejectEncoder = new CancelRejectEncoder();
+    private final MarketDataSnapshotEncoder mdEncoder = new MarketDataSnapshotEncoder();
+
+    private long sequenceNumber;
+
+    public ExecutionReportPublisher(Publication execPublication,
+                                    Publication marketDataPublication,
+                                    Function<Symbol, OrderBook> bookLookup) {
+        this.execPublication = execPublication;
+        this.marketDataPublication = marketDataPublication;
+        this.bookLookup = bookLookup;
+    }
+
+    @Override
+    public void onFill(long restingOrderId, long aggressorOrderId, int agentId,
+                       Symbol symbol, Side side, long fillPrice, long fillQuantity,
+                       long restingRemaining, long aggressorRemaining) {
+        long matchNs = System.nanoTime();
+
+        // Aggressor execution report
+        encodeExecutionReport(aggressorOrderId, agentId, symbol, side,
+                OrderType.NULL_VAL, 0, 0,
+                0, aggressorRemaining,
+                fillPrice, fillQuantity,
+                aggressorRemaining == 0 ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED,
+                RejectReason.NONE, matchNs);
+        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+
+        // Resting order execution report (opposite side)
+        encodeExecutionReport(restingOrderId, 0, symbol,
+                side == Side.BUY ? Side.SELL : Side.BUY,
+                OrderType.NULL_VAL, 0, 0,
+                0, restingRemaining,
+                fillPrice, fillQuantity,
+                restingRemaining == 0 ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED,
+                RejectReason.NONE, matchNs);
+        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+
+        publishMarketData(symbol);
+    }
+
+    @Override
+    public void onOrderPlaced(long orderId, int agentId, Symbol symbol, Side side,
+                              long price, long remaining) {
+        encodeExecutionReport(orderId, agentId, symbol, side,
+                OrderType.LIMIT, price, remaining,
+                0, remaining, 0, 0,
+                OrderStatus.NEW, RejectReason.NONE, System.nanoTime());
+        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+
+        publishMarketData(symbol);
+    }
+
+    @Override
+    public void onOrderRejected(long orderId, int agentId, Symbol symbol, Side side,
+                                RejectReason reason) {
+        encodeExecutionReport(orderId, agentId, symbol, side,
+                OrderType.NULL_VAL, 0, 0,
+                0, 0, 0, 0,
+                OrderStatus.REJECTED, reason, System.nanoTime());
+        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+    }
+
+    @Override
+    public void onOrderCancelled(long orderId, int agentId, Symbol symbol) {
+        cancelAckEncoder.wrapAndApplyHeader(buffer, 0, headerEncoder);
+        cancelAckEncoder.orderId(orderId)
+                .symbol(symbol)
+                .timestampNs(System.nanoTime());
+        offer(execPublication, HEADER_LENGTH + CancelAckEncoder.BLOCK_LENGTH);
+
+        publishMarketData(symbol);
+    }
+
+    @Override
+    public void onCancelRejected(long orderId, RejectReason reason) {
+        cancelRejectEncoder.wrapAndApplyHeader(buffer, 0, headerEncoder);
+        cancelRejectEncoder.orderId(orderId)
+                .symbol(Symbol.NULL_VAL)
+                .reason(reason)
+                .timestampNs(System.nanoTime());
+        offer(execPublication, HEADER_LENGTH + CancelRejectEncoder.BLOCK_LENGTH);
+    }
+
+    private void encodeExecutionReport(long orderId, int agentId, Symbol symbol, Side side,
+                                       OrderType orderType, long price, long quantity,
+                                       long filledQuantity, long remainingQuantity,
+                                       long lastFillPrice, long lastFillQuantity,
+                                       OrderStatus status, RejectReason reason, long matchNs) {
+        execEncoder.wrapAndApplyHeader(buffer, 0, headerEncoder);
+        execEncoder.orderId(orderId)
+                .agentId(agentId)
+                .symbol(symbol)
+                .side(side)
+                .orderType(orderType)
+                .price(price)
+                .quantity(quantity)
+                .filledQuantity(filledQuantity)
+                .remainingQuantity(remainingQuantity)
+                .lastFillPrice(lastFillPrice)
+                .lastFillQuantity(lastFillQuantity)
+                .status(status)
+                .rejectReason(reason)
+                .publishNs(0)
+                .matchNs(matchNs)
+                .egressNs(System.nanoTime());
+    }
+
+    private void publishMarketData(Symbol symbol) {
+        if (marketDataPublication == null) {
+            return;
+        }
+
+        OrderBook book = bookLookup.apply(symbol);
+        mdEncoder.wrapAndApplyHeader(buffer, 0, headerEncoder);
+        mdEncoder.symbol(symbol)
+                .bestBidPrice(book.bestBidPrice())
+                .bestBidQuantity(book.bestBidQuantity())
+                .bestAskPrice(book.bestAskPrice())
+                .bestAskQuantity(book.bestAskQuantity())
+                .lastTradePrice(book.lastTradePrice())
+                .lastTradeQuantity(book.lastTradeQuantity())
+                .lastTradeNs(book.lastTradeNs())
+                .sequenceNumber(++sequenceNumber)
+                .timestampNs(System.nanoTime());
+        offer(marketDataPublication, HEADER_LENGTH + MarketDataSnapshotEncoder.BLOCK_LENGTH);
+    }
+
+    private void offer(Publication publication, int length) {
+        long result = publication.offer(buffer, 0, length);
+        if (result < 0) {
+            long deadline = System.nanoTime() + MAX_BACKPRESSURE_NS;
+            while (result < 0 && System.nanoTime() < deadline) {
+                Thread.onSpinWait();
+                result = publication.offer(buffer, 0, length);
+            }
+        }
+    }
+}
