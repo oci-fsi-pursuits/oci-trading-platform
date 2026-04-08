@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
   implementation project(':exchange:common')
+  implementation project(':exchange:gateway')
 
   testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
 }
