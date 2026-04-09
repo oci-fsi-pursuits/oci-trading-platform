@@ -5,7 +5,8 @@ import exchange.sbe.RejectReason;
 import exchange.sbe.Side;
 import exchange.sbe.Symbol;
 
-import java.util.HashMap;
+import org.agrona.collections.Long2ObjectHashMap;
+
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -41,8 +42,8 @@ public final class OrderBook {
     // Asks: ascending price (lowest first). Key = price.
     private final TreeMap<Long, PriceLevel> asks = new TreeMap<>();
 
-    // Fast cancel lookup: orderId → Order
-    private final Map<Long, Order> orderIndex = new HashMap<>();
+    // Fast cancel lookup: orderId → Order (open-addressing, no Long autoboxing)
+    private final Long2ObjectHashMap<Order> orderIndex = new Long2ObjectHashMap<>();
 
     private long lastTradePrice;
     private long lastTradeQuantity;
