@@ -8,10 +8,16 @@ terraform {
     }
   }
 
-  # Local backend for initial deployment. Migrate to S3-compatible
-  # OCI Object Storage backend once the bucket is provisioned.
-  backend "local" {
-    path = "terraform.tfstate"
+  # OCI Object Storage via S3-compatible API.
+  # Config values come from envs/<env>/backend.hcl
+  # Auth via AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (OCI Customer Secret Key)
+  backend "s3" {
+    skip_region_validation      = true
+    skip_credentials_validation = true
+    skip_metadata_api_check     = true
+    skip_requesting_account_id  = true
+    skip_s3_checksum            = true
+    use_path_style              = true
   }
 }
 

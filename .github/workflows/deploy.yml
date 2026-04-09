@@ -1,0 +1,191 @@
+name: Deploy
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'infra/**'
+      - 'ansible/**'
+      - 'exchange/**'
+      - 'dashboard/**'
+      - 'scripts/**'
+
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'single-node'
+        type: choice
+        options:
+          - single-node
+          - cluster-rdma
+          - cluster-cross-region
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  ENVIRONMENT: ${{ github.event.inputs.environment || 'single-node' }}
+  TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+  TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+  TF_VAR_region: us-phoenix-1
+  TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+
+jobs:
+  deploy:
+    name: Deploy to ${{ github.event.inputs.environment || 'single-node' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.8
+          terraform_wrapper: false
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configure OCI provider auth
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/oci_api_key.pem
+          cat > ~/.oci/config << EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          key_file=$HOME/.oci/oci_api_key.pem
+          region=us-phoenix-1
+          EOF
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.OCI_SSH_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          echo "StrictHostKeyChecking no" >> ~/.ssh/config
+
+      # --- Step 1: Infrastructure ---
+      - name: Terraform Init
+        working-directory: infra
+        run: terraform init -backend-config="envs/$ENVIRONMENT/backend.hcl" -input=false
+
+      - name: Terraform Apply
+        working-directory: infra
+        run: |
+          terraform apply \
+            -var-file="envs/$ENVIRONMENT/terraform.tfvars" \
+            -auto-approve -input=false
+          terraform output -json > /tmp/tf-outputs.json
+
+      - name: Extract IPs
+        id: ips
+        run: |
+          echo "exchange_ip=$(jq -r '.exchange_public_ip.value' /tmp/tf-outputs.json)" >> "$GITHUB_OUTPUT"
+          echo "dashboard_ip=$(jq -r '.dashboard_public_ip.value' /tmp/tf-outputs.json)" >> "$GITHUB_OUTPUT"
+          echo "dashboard_url=$(jq -r '.dashboard_url.value' /tmp/tf-outputs.json)" >> "$GITHUB_OUTPUT"
+          LOADGEN=$(jq -r '.loadgen_public_ip.value // empty' /tmp/tf-outputs.json)
+          echo "loadgen_ip=${LOADGEN}" >> "$GITHUB_OUTPUT"
+
+      # --- Step 2: Build ---
+      - name: Build exchange
+        run: ./gradlew clean build -x test
+
+      - name: Build dashboard
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run build
+
+      # --- Step 3: Provision + Deploy ---
+      - name: Install Ansible
+        run: pip install ansible
+
+      - name: Generate Ansible inventory
+        run: |
+          terraform -chdir=infra output -raw ansible_inventory > /tmp/inventory.json
+          python3 ansible/inventory/terraform-inventory.py --from-json /tmp/inventory.json > /tmp/hosts.ini \
+            || echo "Using dynamic inventory directly"
+
+      - name: Run Ansible playbook
+        working-directory: ansible
+        run: |
+          ansible-playbook -i inventory/terraform-inventory.py site.yml
+        env:
+          ANSIBLE_HOST_KEY_CHECKING: "false"
+          TF_STATE_DIR: ${{ github.workspace }}/infra
+
+      # --- Step 4: Smoke test ---
+      - name: Wait for services
+        run: sleep 30
+
+      - name: Smoke test
+        run: |
+          ./scripts/smoke-test.sh \
+            "${{ steps.ips.outputs.dashboard_ip }}" \
+            "${{ steps.ips.outputs.exchange_ip }}"
+
+      # --- Step 5: Post results ---
+      - name: Post deployment summary
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const env = process.env.ENVIRONMENT;
+            const dashUrl = '${{ steps.ips.outputs.dashboard_url }}';
+            const exchangeIp = '${{ steps.ips.outputs.exchange_ip }}';
+            const status = '${{ job.status }}';
+            const icon = status === 'success' ? ':white_check_mark:' : ':x:';
+            const sha = context.sha.substring(0, 7);
+
+            const body = [
+              `### ${icon} Deployment ${status} — \`${env}\``,
+              '',
+              '| Resource | Value |',
+              '|----------|-------|',
+              `| Dashboard | ${dashUrl} |`,
+              `| Exchange | \`${exchangeIp}\` |`,
+              `| MCP Server | \`http://${exchangeIp}:3000/sse\` |`,
+              `| Environment | \`${env}\` |`,
+              `| Commit | \`${sha}\` |`,
+              '',
+              status === 'success'
+                ? ':rocket: All smoke tests passed. Exchange is live.'
+                : ':warning: Deployment failed. Check the [workflow run](' + context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId + ') for details.'
+            ].join('\n');
+
+            // Find the PR that triggered this merge
+            const prs = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: context.sha
+            });
+
+            if (prs.data.length > 0) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prs.data[0].number,
+                body
+              });
+            } else {
+              // No PR found, post as commit comment
+              await github.rest.repos.createCommitComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                commit_sha: context.sha,
+                body
+              });
+            }

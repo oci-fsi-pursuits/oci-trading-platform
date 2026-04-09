@@ -29,6 +29,12 @@ out/
 .vscode/
 *.code-workspace
 
+# Terraform
+infra/.terraform/
+infra/*.tfplan
+infra/*.tfstate
+infra/*.tfstate.backup
+
 # Misc
 .env
 .env.local
