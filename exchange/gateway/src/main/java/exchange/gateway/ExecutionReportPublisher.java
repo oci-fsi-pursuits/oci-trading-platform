@@ -18,7 +18,7 @@ import java.util.function.Function;
 public final class ExecutionReportPublisher implements ExecutionListener {
 
     private static final int BUFFER_SIZE = 512;
-    private static final long MAX_BACKPRESSURE_NS = 10_000_000L; // 10ms
+    private static final long MAX_BACKPRESSURE_NS = 100_000L; // 100µs
     private static final int HEADER_LENGTH = MessageHeaderEncoder.ENCODED_LENGTH;
 
     private final Publication execPubIpc;
@@ -162,7 +162,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 .lastTradeNs(book.lastTradeNs())
                 .sequenceNumber(++sequenceNumber)
                 .timestampNs(System.nanoTime());
-        offer(marketDataPublication, HEADER_LENGTH + MarketDataSnapshotEncoder.BLOCK_LENGTH);
+        offerBestEffort(marketDataPublication, HEADER_LENGTH + MarketDataSnapshotEncoder.BLOCK_LENGTH);
     }
 
     private void offerExec(int length) {
@@ -172,6 +172,9 @@ public final class ExecutionReportPublisher implements ExecutionListener {
         }
     }
 
+    /**
+     * Retry with bounded spin for exec reports. 100µs ceiling keeps P99 in µs range.
+     */
     private void offer(Publication publication, int length) {
         long result = publication.offer(buffer, 0, length);
         if (result < 0) {
@@ -181,5 +184,13 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 result = publication.offer(buffer, 0, length);
             }
         }
+    }
+
+    /**
+     * Fire-and-forget for market data. Single attempt, no retry.
+     * Market data is published at high frequency so dropping one snapshot is fine.
+     */
+    private void offerBestEffort(Publication publication, int length) {
+        publication.offer(buffer, 0, length);
     }
 }
