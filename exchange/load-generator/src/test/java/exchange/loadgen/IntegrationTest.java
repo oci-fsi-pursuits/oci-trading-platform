@@ -44,7 +44,7 @@ class IntegrationTest {
                 // Wire up matching engine
                 MatchingEngine[] engineHolder = new MatchingEngine[1];
                 ExecutionReportPublisher publisher = new ExecutionReportPublisher(
-                        execPub, null, symbol -> engineHolder[0].book(symbol));
+                        execPub, null, null, symbol -> engineHolder[0].book(symbol));
                 MatchingEngine engine = new MatchingEngine(publisher, 10_000);
                 engineHolder[0] = engine;
                 OrderDispatcher dispatcher = new OrderDispatcher(engine);
@@ -116,7 +116,7 @@ class IntegrationTest {
 
                 MatchingEngine[] engineHolder = new MatchingEngine[1];
                 ExecutionReportPublisher publisher = new ExecutionReportPublisher(
-                        execPub, null, symbol -> engineHolder[0].book(symbol));
+                        execPub, null, null, symbol -> engineHolder[0].book(symbol));
                 MatchingEngine engine = new MatchingEngine(publisher, 100_000);
                 engineHolder[0] = engine;
                 OrderDispatcher dispatcher = new OrderDispatcher(engine);

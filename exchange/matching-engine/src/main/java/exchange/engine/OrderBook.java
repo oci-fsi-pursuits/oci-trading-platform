@@ -28,8 +28,11 @@ import java.util.TreeMap;
  */
 public final class OrderBook {
 
+    private static final int DEFAULT_LEVEL_POOL_SIZE = 4096;
+
     private final Symbol symbol;
     private final OrderPool pool;
+    private final PriceLevelPool levelPool;
     private final ExecutionListener listener;
 
     // Bids: descending price (highest first). Key = price.
@@ -46,8 +49,14 @@ public final class OrderBook {
     private long lastTradeNs;
 
     public OrderBook(Symbol symbol, OrderPool pool, ExecutionListener listener) {
+        this(symbol, pool, new PriceLevelPool(DEFAULT_LEVEL_POOL_SIZE), listener);
+    }
+
+    public OrderBook(Symbol symbol, OrderPool pool, PriceLevelPool levelPool,
+                     ExecutionListener listener) {
         this.symbol = symbol;
         this.pool = pool;
+        this.levelPool = levelPool;
         this.listener = listener;
     }
 
@@ -158,6 +167,7 @@ public final class OrderBook {
 
             if (level.isEmpty()) {
                 oppositeSide.pollFirstEntry();
+                levelPool.release(level);
             }
         }
     }
@@ -168,7 +178,7 @@ public final class OrderBook {
 
         PriceLevel level = side.get(order.price);
         if (level == null) {
-            level = new PriceLevel(order.price);
+            level = levelPool.acquire(order.price);
             side.put(order.price, level);
         }
         level.addOrder(order);
@@ -184,6 +194,7 @@ public final class OrderBook {
             level.removeOrder(order);
             if (level.isEmpty()) {
                 side.remove(order.price);
+                levelPool.release(level);
             }
         }
         orderIndex.remove(order.orderId);

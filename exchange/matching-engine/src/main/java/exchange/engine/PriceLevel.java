@@ -7,14 +7,29 @@ package exchange.engine;
  */
 public final class PriceLevel {
 
-    final long price;
+    long price;
     long totalQuantity;
     int orderCount;
     Order head;
     Order tail;
 
+    // Free-list pointer for PriceLevelPool
+    PriceLevel nextFree;
+
     public PriceLevel(long price) {
         this.price = price;
+    }
+
+    /**
+     * Reset for reuse from pool. Clears all state and sets the new price.
+     */
+    void reset(long price) {
+        this.price = price;
+        this.totalQuantity = 0;
+        this.orderCount = 0;
+        this.head = null;
+        this.tail = null;
+        this.nextFree = null;
     }
 
     public void addOrder(Order order) {
