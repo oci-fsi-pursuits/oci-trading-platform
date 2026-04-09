@@ -59,7 +59,17 @@
     - { key: "net.core.rmem_default", value: "1048576" }
     - { key: "net.core.wmem_default", value: "1048576" }
     - { key: "net.core.netdev_max_backlog", value: "5000" }
+
+- name: Configure scheduler tuning (kernel-dependent)
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
     - { key: "kernel.sched_min_granularity_ns", value: "1000000" }
+  ignore_errors: true
 
 - name: Disable transparent hugepages
   ansible.builtin.shell: |
