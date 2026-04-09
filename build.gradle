@@ -1,0 +1,47 @@
+plugins {
+  id 'java'
+}
+
+allprojects {
+  group = 'com.oracle.fsi.machupicchu'
+  version = '0.1.0-SNAPSHOT'
+
+  repositories {
+    mavenCentral()
+  }
+}
+
+subprojects {
+  apply plugin: 'java'
+
+  java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+  }
+
+  tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+  }
+
+  tasks.named('compileTestJava') {
+    options.compilerArgs += ['-Xlint:-processing']
+  }
+
+  dependencies {
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+  }
+
+  test {
+    useJUnitPlatform()
+  }
+}
+
+ext {
+  aeronVersion = '1.46.7'
+  sbeVersion = '1.33.1'
+  hdrHistogramVersion = '2.2.2'
+  junitVersion = '5.11.4'
+  jmhVersion = '1.37'
+  jettyVersion = '12.0.16'
+}

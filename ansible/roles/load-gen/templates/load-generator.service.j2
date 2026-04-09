@@ -1,0 +1,28 @@
+[Unit]
+Description=Machu Picchu Load Generator
+After=network.target
+
+[Service]
+Type=simple
+User=exchange
+Group=exchange
+WorkingDirectory=/opt/exchange
+
+ExecStart=/opt/java/bin/java \
+    @/opt/exchange/conf/jvm-options.conf \
+    -cp "/opt/exchange/lib/*" \
+    exchange.loadgen.LoadGeneratorMain \
+    --rate {{ loadgen_rate | default(10000) }} \
+    --warmup {{ loadgen_warmup | default(10) }} \
+    --duration {{ loadgen_duration | default(60) }} \
+    --embedded
+
+Restart=no
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+
+StandardOutput=append:/var/log/exchange/loadgen.log
+StandardError=append:/var/log/exchange/loadgen.log
+
+[Install]
+WantedBy=multi-user.target

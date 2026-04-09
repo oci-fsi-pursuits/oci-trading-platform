@@ -1,0 +1,17 @@
+plugins {
+  id 'java'
+  id 'application'
+}
+
+dependencies {
+  implementation project(':exchange:common')
+
+  implementation "org.eclipse.jetty.websocket:jetty-websocket-jetty-server:${rootProject.ext.jettyVersion}"
+  implementation "org.eclipse.jetty.websocket:jetty-websocket-jetty-api:${rootProject.ext.jettyVersion}"
+
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+}
+
+application {
+  mainClass = 'exchange.wsbridge.WsBridgeMain'
+}

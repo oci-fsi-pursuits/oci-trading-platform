@@ -1,0 +1,52 @@
+---
+# Deploy and configure the matching engine + gateway
+
+- name: Copy exchange application JARs
+  ansible.builtin.copy:
+    src: "{{ exchange_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  notify: restart exchange
+
+- name: Deploy exchange configuration
+  ansible.builtin.template:
+    src: exchange.properties.j2
+    dest: /opt/exchange/conf/exchange.properties
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  notify: restart exchange
+
+- name: Deploy JVM options
+  ansible.builtin.template:
+    src: jvm-options.conf.j2
+    dest: /opt/exchange/conf/jvm-options.conf
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  notify: restart exchange
+
+- name: Deploy exchange systemd service
+  ansible.builtin.template:
+    src: exchange.service.j2
+    dest: /etc/systemd/system/exchange.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart exchange
+
+- name: Create Aeron shared directory
+  ansible.builtin.file:
+    path: /dev/shm/machu-picchu-aeron
+    state: directory
+    owner: exchange
+    group: exchange
+    mode: "0755"
+
+- name: Enable and start exchange service
+  ansible.builtin.systemd:
+    name: exchange
+    state: started
+    enabled: true

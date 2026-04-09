@@ -1,0 +1,27 @@
+[Unit]
+Description=Machu Picchu WebSocket Bridge
+After=network.target
+
+[Service]
+Type=simple
+User=exchange
+Group=exchange
+WorkingDirectory=/opt/exchange
+
+ExecStart=/opt/java/bin/java \
+    -Xms1g -Xmx1g \
+    -XX:+UseZGC \
+    -cp "/opt/exchange/lib/*" \
+    exchange.wsbridge.WsBridgeMain \
+    --exchange-host {{ exchange_ip }} \
+    --ws-port 8080
+
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+StandardOutput=append:/var/log/exchange/ws-bridge.log
+StandardError=append:/var/log/exchange/ws-bridge.log
+
+[Install]
+WantedBy=multi-user.target

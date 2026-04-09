@@ -1,0 +1,16 @@
+plugins {
+  id 'java'
+  id 'application'
+}
+
+dependencies {
+  implementation project(':exchange:common')
+  implementation project(':exchange:gateway')
+
+  testImplementation project(':exchange:matching-engine')
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+}
+
+application {
+  mainClass = 'exchange.loadgen.LoadGeneratorMain'
+}
