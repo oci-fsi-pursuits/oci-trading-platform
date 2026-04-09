@@ -8,6 +8,12 @@
     enabled: false
   ignore_errors: true
 
+- name: Enable EPEL repository
+  ansible.builtin.dnf:
+    name: oracle-epel-release-el{{ ansible_distribution_major_version }}
+    state: present
+  ignore_errors: true
+
 - name: Install base packages
   ansible.builtin.dnf:
     name:
