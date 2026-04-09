@@ -18,14 +18,20 @@
   ansible.builtin.dnf:
     name:
       - chrony
-      - htop
       - sysstat
-      - perf
       - numactl
       - tuned
       - unzip
       - git
     state: present
+
+- name: Install optional packages (EPEL)
+  ansible.builtin.dnf:
+    name:
+      - htop
+      - perf
+    state: present
+  ignore_errors: true
 
 - name: Enable chronyd for time sync
   ansible.builtin.systemd:
