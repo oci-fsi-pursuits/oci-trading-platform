@@ -20,6 +20,29 @@ public final class AeronChannels {
     // --- Channels ---
     public static final String IPC_CHANNEL = "aeron:ipc";
 
+    // --- UDP Ports ---
+    /** UDP port for inbound orders (loadgen/agents → exchange) */
+    public static final int UDP_PORT_ORDER_IN = 40001;
+
+    /** UDP port for outbound exec reports (exchange → loadgen/agents) */
+    public static final int UDP_PORT_EXEC_OUT = 40002;
+
+    /**
+     * Build a UDP channel for subscribing (listening) on a local port.
+     * Example: "aeron:udp?endpoint=0.0.0.0:40001"
+     */
+    public static String udpSubscription(int port) {
+        return "aeron:udp?endpoint=0.0.0.0:" + port;
+    }
+
+    /**
+     * Build a UDP channel for publishing (sending) to a remote host:port.
+     * Example: "aeron:udp?endpoint=10.0.1.146:40001"
+     */
+    public static String udpPublication(String host, int port) {
+        return "aeron:udp?endpoint=" + host + ":" + port;
+    }
+
     // --- Stream IDs ---
 
     /** Gateway → Engine: OrderEntry, CancelRequest */

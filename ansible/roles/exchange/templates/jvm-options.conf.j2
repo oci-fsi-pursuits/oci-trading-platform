@@ -1,0 +1,32 @@
+# JVM options for ultra-low-latency matching engine
+# Managed by Ansible — do not edit manually
+
+# Memory — pin heap size to avoid GC resizing
+-Xms{{ exchange_heap_size | default('8g') }}
+-Xmx{{ exchange_heap_size | default('8g') }}
+
+# GC — ZGC for sub-ms pause times
+-XX:+UseZGC
+-XX:+ZGenerational
+
+# Lock pages in memory to prevent swap
+-XX:+AlwaysPreTouch
+-XX:+UseTransparentHugePages
+
+# JIT — aggressive optimization
+-XX:+TieredCompilation
+-XX:-UseCounterDecay
+-XX:CompileThreshold=1000
+
+# NUMA — bind to local memory
+-XX:+UseNUMA
+
+# Disable biased locking (removed in newer JDKs, harmless flag)
+-XX:-UseBiasedLocking
+
+# Thread affinity hints
+-Dagrona.disable.bounds.checks=true
+-Daeron.dir=/dev/shm/machu-picchu-aeron
+
+# Application
+-Dexchange.aeron.dir=/dev/shm/machu-picchu-aeron

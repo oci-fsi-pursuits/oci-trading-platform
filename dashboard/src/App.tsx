@@ -9,7 +9,7 @@ import { TradeTape } from './components/TradeTape';
 import { BenchmarkPanel } from './components/BenchmarkPanel';
 import { AgentPanel } from './components/AgentPanel';
 
-const WS_URL = `ws://${window.location.hostname}:8080/ws`;
+const WS_URL = `ws://${window.location.host}/ws`;
 
 function App() {
   const [symbol, setSymbol] = useState('BTC_USD');

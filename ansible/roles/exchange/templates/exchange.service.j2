@@ -1,0 +1,32 @@
+[Unit]
+Description=Machu Picchu Exchange (Matching Engine + Gateway)
+After=network.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=exchange
+Group=exchange
+WorkingDirectory=/opt/exchange
+
+# Read JVM options from file
+EnvironmentFile=-/opt/exchange/conf/jvm-options.env
+ExecStart=/opt/java/bin/java \
+    @/opt/exchange/conf/jvm-options.conf \
+    -cp "/opt/exchange/lib/*" \
+    exchange.gateway.ExchangeMain
+
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+LimitMEMLOCK=infinity
+
+# CPU affinity — pin to cores 2-17 (avoid core 0-1 for OS/interrupts)
+CPUAffinity=2-17
+
+# Logging
+StandardOutput=append:/var/log/exchange/exchange.log
+StandardError=append:/var/log/exchange/exchange.log
+
+[Install]
+WantedBy=multi-user.target

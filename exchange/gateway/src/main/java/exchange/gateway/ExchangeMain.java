@@ -16,7 +16,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * - Order dispatcher (Aeron → engine)
  * - Execution report publisher (engine → Aeron)
  *
- * Single-threaded engine loop: poll orders, process, publish results.
+ * Listens for orders on both IPC (co-located ws-bridge) and UDP (remote loadgen).
+ * Publishes exec reports on both IPC and UDP.
+ * Market data is IPC-only (ws-bridge is co-located).
  */
 public final class ExchangeMain {
 
@@ -27,7 +29,15 @@ public final class ExchangeMain {
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> RUNNING.set(false)));
 
+        String remoteHost = getStringArg(args, "--remote-host", null);
+        if (remoteHost == null) {
+            remoteHost = System.getProperty("exchange.remote.host");
+        }
+
         System.out.println("Aeron directory: " + AeronChannels.AERON_DIR);
+        if (remoteHost != null) {
+            System.out.println("UDP enabled — remote host: " + remoteHost);
+        }
 
         MediaDriver.Context driverCtx = new MediaDriver.Context()
                 .aeronDirectoryName(AeronChannels.AERON_DIR)
@@ -41,18 +51,34 @@ public final class ExchangeMain {
                     .aeronDirectoryName(AeronChannels.AERON_DIR);
 
             try (Aeron aeron = Aeron.connect(aeronCtx)) {
-                Publication execPub = aeron.addPublication(
+                // IPC publications (ws-bridge, co-located consumers)
+                Publication execPubIpc = aeron.addPublication(
                         AeronChannels.IPC_CHANNEL, AeronChannels.STREAM_EXEC_OUT);
                 Publication mdPub = aeron.addPublication(
                         AeronChannels.IPC_CHANNEL, AeronChannels.STREAM_MARKET_DATA);
 
-                Subscription orderSub = aeron.addSubscription(
+                // IPC subscription for orders (from co-located ws-bridge or local processes)
+                Subscription orderSubIpc = aeron.addSubscription(
                         AeronChannels.IPC_CHANNEL, AeronChannels.STREAM_ORDER_IN);
+
+                // UDP channels for remote load generator
+                Publication execPubUdp = null;
+                Subscription orderSubUdp = null;
+                if (remoteHost != null) {
+                    orderSubUdp = aeron.addSubscription(
+                            AeronChannels.udpSubscription(AeronChannels.UDP_PORT_ORDER_IN),
+                            AeronChannels.STREAM_ORDER_IN);
+
+                    execPubUdp = aeron.addPublication(
+                            AeronChannels.udpPublication(remoteHost, AeronChannels.UDP_PORT_EXEC_OUT),
+                            AeronChannels.STREAM_EXEC_OUT);
+                }
 
                 // Two-phase init to resolve engine↔publisher circular reference
                 MatchingEngine[] engineHolder = new MatchingEngine[1];
                 ExecutionReportPublisher publisher = new ExecutionReportPublisher(
-                        execPub, mdPub, symbol -> engineHolder[0].book(symbol));
+                        execPubIpc, execPubUdp, mdPub,
+                        symbol -> engineHolder[0].book(symbol));
                 MatchingEngine engine = new MatchingEngine(publisher);
                 engineHolder[0] = engine;
 
@@ -61,7 +87,10 @@ public final class ExchangeMain {
                 System.out.println("Exchange ready. Polling for orders...");
 
                 while (RUNNING.get()) {
-                    int fragments = orderSub.poll(dispatcher, 100);
+                    int fragments = orderSubIpc.poll(dispatcher, 100);
+                    if (orderSubUdp != null) {
+                        fragments += orderSubUdp.poll(dispatcher, 100);
+                    }
                     if (fragments == 0) {
                         Thread.onSpinWait();
                     }
@@ -70,5 +99,14 @@ public final class ExchangeMain {
                 System.out.println("Exchange shutting down.");
             }
         }
+    }
+
+    private static String getStringArg(String[] args, String name, String defaultValue) {
+        for (int i = 0; i < args.length - 1; i++) {
+            if (name.equals(args[i])) {
+                return args[i + 1];
+            }
+        }
+        return defaultValue;
     }
 }

@@ -1,0 +1,43 @@
+---
+# Install GraalVM JDK 21 for low-latency Java workloads
+
+- name: Check if Java is already installed
+  ansible.builtin.command: /opt/java/bin/java -version
+  register: java_check
+  ignore_errors: true
+  changed_when: false
+
+- name: Download GraalVM JDK 21
+  ansible.builtin.get_url:
+    url: "https://download.oracle.com/graalvm/21/latest/graalvm-jdk-21_linux-x64_bin.tar.gz"
+    dest: /tmp/graalvm-jdk-21.tar.gz
+    mode: "0644"
+  when: java_check.rc != 0
+
+- name: Create Java install directory
+  ansible.builtin.file:
+    path: /opt/java
+    state: directory
+    mode: "0755"
+  when: java_check.rc != 0
+
+- name: Extract GraalVM
+  ansible.builtin.unarchive:
+    src: /tmp/graalvm-jdk-21.tar.gz
+    dest: /opt/java
+    remote_src: true
+    extra_opts: [--strip-components=1]
+  when: java_check.rc != 0
+
+- name: Set JAVA_HOME globally
+  ansible.builtin.copy:
+    dest: /etc/profile.d/java.sh
+    content: |
+      export JAVA_HOME=/opt/java
+      export PATH=$JAVA_HOME/bin:$PATH
+    mode: "0644"
+
+- name: Clean up tarball
+  ansible.builtin.file:
+    path: /tmp/graalvm-jdk-21.tar.gz
+    state: absent

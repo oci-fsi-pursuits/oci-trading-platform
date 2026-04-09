@@ -21,7 +21,8 @@ public final class ExecutionReportPublisher implements ExecutionListener {
     private static final long MAX_BACKPRESSURE_NS = 10_000_000L; // 10ms
     private static final int HEADER_LENGTH = MessageHeaderEncoder.ENCODED_LENGTH;
 
-    private final Publication execPublication;
+    private final Publication execPubIpc;
+    private final Publication execPubUdp; // nullable — only set when remote clients configured
     private final Publication marketDataPublication;
     private final Function<Symbol, OrderBook> bookLookup;
 
@@ -35,10 +36,12 @@ public final class ExecutionReportPublisher implements ExecutionListener {
 
     private long sequenceNumber;
 
-    public ExecutionReportPublisher(Publication execPublication,
+    public ExecutionReportPublisher(Publication execPubIpc,
+                                    Publication execPubUdp,
                                     Publication marketDataPublication,
                                     Function<Symbol, OrderBook> bookLookup) {
-        this.execPublication = execPublication;
+        this.execPubIpc = execPubIpc;
+        this.execPubUdp = execPubUdp;
         this.marketDataPublication = marketDataPublication;
         this.bookLookup = bookLookup;
     }
@@ -57,7 +60,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 fillPrice, fillQuantity,
                 aggressorRemaining == 0 ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED,
                 RejectReason.NONE, aggressorPublishNs, matchNs);
-        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+        offerExec(HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
 
         // Resting order execution report (opposite side)
         encodeExecutionReport(restingOrderId, 0, symbol,
@@ -67,7 +70,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 fillPrice, fillQuantity,
                 restingRemaining == 0 ? OrderStatus.FILLED : OrderStatus.PARTIALLY_FILLED,
                 RejectReason.NONE, aggressorPublishNs, matchNs);
-        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+        offerExec(HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
 
         publishMarketData(symbol);
     }
@@ -80,7 +83,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 OrderType.LIMIT, price, remaining,
                 0, remaining, 0, 0,
                 OrderStatus.NEW, RejectReason.NONE, now, now);
-        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+        offerExec(HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
 
         publishMarketData(symbol);
     }
@@ -93,7 +96,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 OrderType.NULL_VAL, 0, 0,
                 0, 0, 0, 0,
                 OrderStatus.REJECTED, reason, now, now);
-        offer(execPublication, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
+        offerExec(HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH);
     }
 
     @Override
@@ -102,7 +105,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
         cancelAckEncoder.orderId(orderId)
                 .symbol(symbol)
                 .timestampNs(System.nanoTime());
-        offer(execPublication, HEADER_LENGTH + CancelAckEncoder.BLOCK_LENGTH);
+        offerExec(HEADER_LENGTH + CancelAckEncoder.BLOCK_LENGTH);
 
         publishMarketData(symbol);
     }
@@ -114,7 +117,7 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 .symbol(Symbol.NULL_VAL)
                 .reason(reason)
                 .timestampNs(System.nanoTime());
-        offer(execPublication, HEADER_LENGTH + CancelRejectEncoder.BLOCK_LENGTH);
+        offerExec(HEADER_LENGTH + CancelRejectEncoder.BLOCK_LENGTH);
     }
 
     private void encodeExecutionReport(long orderId, int agentId, Symbol symbol, Side side,
@@ -160,6 +163,13 @@ public final class ExecutionReportPublisher implements ExecutionListener {
                 .sequenceNumber(++sequenceNumber)
                 .timestampNs(System.nanoTime());
         offer(marketDataPublication, HEADER_LENGTH + MarketDataSnapshotEncoder.BLOCK_LENGTH);
+    }
+
+    private void offerExec(int length) {
+        offer(execPubIpc, length);
+        if (execPubUdp != null) {
+            offer(execPubUdp, length);
+        }
     }
 
     private void offer(Publication publication, int length) {
