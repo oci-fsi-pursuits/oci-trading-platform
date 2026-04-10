@@ -45,6 +45,25 @@
     group: exchange
     mode: "0755"
 
+- name: Copy WS bridge JARs
+  ansible.builtin.copy:
+    src: "{{ wsbridge_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  when: wsbridge_jar_path is defined
+  notify: restart ws-bridge
+
+- name: Deploy WS bridge systemd service
+  ansible.builtin.template:
+    src: ws-bridge.service.j2
+    dest: /etc/systemd/system/ws-bridge.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart ws-bridge
+
 - name: Copy market data feed JARs
   ansible.builtin.copy:
     src: "{{ feed_jar_path }}"
@@ -67,6 +86,12 @@
 - name: Enable and start exchange service
   ansible.builtin.systemd:
     name: exchange
+    state: started
+    enabled: true
+
+- name: Enable and start WS bridge service
+  ansible.builtin.systemd:
+    name: ws-bridge
     state: started
     enabled: true
 

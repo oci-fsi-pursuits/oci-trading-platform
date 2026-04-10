@@ -9,11 +9,12 @@
     - base
     - java
 
-- name: Deploy matching engine + synthetic feed
+- name: Deploy matching engine + ws-bridge + synthetic feed
   hosts: exchange
   become: true
   vars:
     exchange_jar_path: "{{ playbook_dir }}/../exchange/gateway/build/libs/"
+    wsbridge_jar_path: "{{ playbook_dir }}/../exchange/ws-bridge/build/libs/"
     feed_jar_path: "{{ playbook_dir }}/../exchange/market-data-feed/build/libs/"
   roles:
     - exchange
@@ -30,7 +31,6 @@
   hosts: dashboard
   become: true
   vars:
-    wsbridge_jar_path: "{{ playbook_dir }}/../exchange/ws-bridge/build/libs/"
     dashboard_build_path: "{{ playbook_dir }}/../dashboard/dist"
   roles:
     - dashboard

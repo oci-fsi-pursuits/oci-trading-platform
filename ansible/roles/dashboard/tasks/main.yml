@@ -6,24 +6,6 @@
     name: nginx
     state: present
 
-- name: Copy WS bridge JARs
-  ansible.builtin.copy:
-    src: "{{ wsbridge_jar_path }}"
-    dest: /opt/exchange/lib/
-    owner: exchange
-    group: exchange
-    mode: "0644"
-  notify: restart ws-bridge
-
-- name: Deploy WS bridge systemd service
-  ansible.builtin.template:
-    src: ws-bridge.service.j2
-    dest: /etc/systemd/system/ws-bridge.service
-    mode: "0644"
-  notify:
-    - reload systemd
-    - restart ws-bridge
-
 - name: Create dashboard web root
   ansible.builtin.file:
     path: /opt/exchange/dashboard
@@ -54,11 +36,8 @@
     state: absent
   notify: restart nginx
 
-- name: Enable and start services
+- name: Enable and start nginx
   ansible.builtin.systemd:
-    name: "{{ item }}"
+    name: nginx
     state: started
     enabled: true
-  loop:
-    - ws-bridge
-    - nginx
