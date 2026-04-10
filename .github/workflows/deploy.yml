@@ -22,12 +22,57 @@ on:
           - cluster-rdma
           - cluster-cross-region
           - benchmark
+      region:
+        description: 'OCI region (leave empty to use environment default)'
+        required: false
+        default: ''
+        type: choice
+        options:
+          - ''
+          - us-phoenix-1
+          - us-ashburn-1
+          - us-chicago-1
+          - eu-frankfurt-1
+          - ap-tokyo-1
+      exchange_shape:
+        description: 'Matching engine shape (leave empty to use environment default)'
+        required: false
+        default: ''
+        type: choice
+        options:
+          - ''
+          - VM.Standard.E5.Flex
+          - BM.Optimized3.36
+      loadgen_shape:
+        description: 'Load generator shape (leave empty to use environment default)'
+        required: false
+        default: ''
+        type: choice
+        options:
+          - ''
+          - VM.Standard.E5.Flex
+          - BM.HPC.E5
 
   workflow_call:
     inputs:
       environment:
         description: 'Target environment'
         required: true
+        type: string
+      region:
+        description: 'OCI region override'
+        required: false
+        default: ''
+        type: string
+      exchange_shape:
+        description: 'Matching engine shape override'
+        required: false
+        default: ''
+        type: string
+      loadgen_shape:
+        description: 'Load generator shape override'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -66,12 +111,32 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Resolve region from tfvars
+      - name: Resolve region
         id: env-config
         run: |
-          REGION=$(grep -E '^region\s*=' "infra/envs/$ENVIRONMENT/terraform.tfvars" \
-            | sed 's/^[^=]*=\s*//' | tr -d '"' | xargs)
-          echo "region=${REGION:-us-phoenix-1}" >> "$GITHUB_OUTPUT"
+          OVERRIDE="${{ inputs.region }}"
+          if [ -n "$OVERRIDE" ]; then
+            echo "region=${OVERRIDE}" >> "$GITHUB_OUTPUT"
+            echo "Using region override: ${OVERRIDE}"
+          else
+            REGION=$(grep -E '^region\s*=' "infra/envs/$ENVIRONMENT/terraform.tfvars" \
+              | sed 's/^[^=]*=\s*//' | tr -d '"' | xargs)
+            echo "region=${REGION:-us-phoenix-1}" >> "$GITHUB_OUTPUT"
+            echo "Using region from tfvars: ${REGION:-us-phoenix-1}"
+          fi
+
+      - name: Build shape overrides
+        id: shape-overrides
+        run: |
+          TF_EXTRA_VARS=""
+          if [ -n "${{ inputs.exchange_shape }}" ]; then
+            TF_EXTRA_VARS="${TF_EXTRA_VARS} -var=exchange_shape=${{ inputs.exchange_shape }}"
+          fi
+          if [ -n "${{ inputs.loadgen_shape }}" ]; then
+            TF_EXTRA_VARS="${TF_EXTRA_VARS} -var=loadgen_shape=${{ inputs.loadgen_shape }}"
+          fi
+          echo "tf_extra_vars=${TF_EXTRA_VARS}" >> "$GITHUB_OUTPUT"
+          echo "Shape overrides: ${TF_EXTRA_VARS:-none}"
 
       - name: Configure OCI provider auth
         run: |
@@ -108,6 +173,7 @@ jobs:
         run: |
           terraform apply \
             -var-file="envs/$ENVIRONMENT/terraform.tfvars" \
+            ${{ steps.shape-overrides.outputs.tf_extra_vars }} \
             -auto-approve -input=false
           terraform output -json > /tmp/tf-outputs.json
         env:
@@ -183,6 +249,8 @@ jobs:
               `| Exchange | \`${exchangeIp}\` |`,
               `| MCP Server | \`http://${exchangeIp}:3000/sse\` |`,
               `| Environment | \`${env}\` |`,
+              `| Region | \`${{ steps.env-config.outputs.region }}\` |`,
+              `| Shape overrides | \`${{ steps.shape-overrides.outputs.tf_extra_vars || 'none' }}\` |`,
               `| Commit | \`${sha}\` |`,
               '',
               status === 'success'

@@ -12,6 +12,18 @@ on:
           - cluster-rdma
           - cluster-cross-region
           - benchmark
+      region:
+        description: 'OCI region (must match the region used at start time)'
+        required: false
+        default: ''
+        type: choice
+        options:
+          - ''
+          - us-phoenix-1
+          - us-ashburn-1
+          - us-chicago-1
+          - eu-frankfurt-1
+          - ap-tokyo-1
       confirm:
         description: 'Type the environment name to confirm destruction'
         required: true
@@ -54,12 +66,19 @@ jobs:
           terraform_version: 1.14.8
           terraform_wrapper: false
 
-      - name: Resolve region from tfvars
+      - name: Resolve region
         id: env-config
         run: |
-          REGION=$(grep -E '^region\s*=' "infra/envs/$ENVIRONMENT/terraform.tfvars" \
-            | sed 's/^[^=]*=\s*//' | tr -d '"' | xargs)
-          echo "region=${REGION:-us-phoenix-1}" >> "$GITHUB_OUTPUT"
+          OVERRIDE="${{ inputs.region }}"
+          if [ -n "$OVERRIDE" ]; then
+            echo "region=${OVERRIDE}" >> "$GITHUB_OUTPUT"
+            echo "Using region override: ${OVERRIDE}"
+          else
+            REGION=$(grep -E '^region\s*=' "infra/envs/$ENVIRONMENT/terraform.tfvars" \
+              | sed 's/^[^=]*=\s*//' | tr -d '"' | xargs)
+            echo "region=${REGION:-us-phoenix-1}" >> "$GITHUB_OUTPUT"
+            echo "Using region from tfvars: ${REGION:-us-phoenix-1}"
+          fi
 
       - name: Configure OCI provider auth
         run: |
