@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Converts live Coinbase price ticks into a stream of limit orders
@@ -24,6 +25,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class LiveFeedPublisher {
 
+    private static final System.Logger LOG = System.getLogger(LiveFeedPublisher.class.getName());
     private static final long SAT = 100_000_000L;
     private static final long MIN_QUANTITY = SAT / 100;   // 0.01
     private static final long MAX_QUANTITY = SAT / 10;    // 0.1
@@ -44,6 +46,7 @@ public final class LiveFeedPublisher {
     private final AtomicLong nextOrderId = new AtomicLong(1_000_000);
     private final AtomicLong ordersSent = new AtomicLong();
     private final AtomicLong backpressureCount = new AtomicLong();
+    private long lastBackpressureLog;
 
     private volatile boolean running = true;
     private Thread publisherThread;
@@ -60,7 +63,7 @@ public final class LiveFeedPublisher {
     public void onPrice(String productId, double price) {
         Double prev = latestPrices.put(productId, price);
         if (prev == null) {
-            System.out.printf("First price for %s: $%,.2f%n", productId, price);
+            LOG.log(System.Logger.Level.INFO, "First price for {0}: ${1}", productId, String.format("%,.2f", price));
         }
     }
 
@@ -68,7 +71,7 @@ public final class LiveFeedPublisher {
         long intervalNs = (long) (1_000_000_000.0 / ratePerSec);
 
         publisherThread = new Thread(() -> {
-            System.out.println("Publisher thread started (" + ratePerSec + " orders/sec)");
+            LOG.log(System.Logger.Level.INFO, "Publisher thread started ({0} orders/sec)", ratePerSec);
 
             while (running) {
                 long start = System.nanoTime();
@@ -81,9 +84,9 @@ public final class LiveFeedPublisher {
                     generateOrders(symbol, livePrice);
                 }
 
-                // Busy-wait for next interval
-                while (System.nanoTime() - start < intervalNs) {
-                    Thread.onSpinWait();
+                long remaining = intervalNs - (System.nanoTime() - start);
+                if (remaining > 0) {
+                    LockSupport.parkNanos(remaining);
                 }
             }
         }, "live-feed-publisher");
@@ -124,7 +127,12 @@ public final class LiveFeedPublisher {
         if (result >= 0) {
             ordersSent.incrementAndGet();
         } else {
-            backpressureCount.incrementAndGet();
+            long count = backpressureCount.incrementAndGet();
+            long now = System.currentTimeMillis();
+            if (now - lastBackpressureLog > 5000) {
+                LOG.log(System.Logger.Level.WARNING, "Aeron backpressure — {0} orders dropped total", count);
+                lastBackpressureLog = now;
+            }
         }
 
         // Occasionally send a market order to trigger fills (10% chance)

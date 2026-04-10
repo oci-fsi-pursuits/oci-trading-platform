@@ -37,10 +37,19 @@ export function useExchangeSocket(url: string): ExchangeState {
       setConnected(false);
       setTimeout(connect, RECONNECT_INTERVAL_MS);
     };
-    ws.onerror = () => ws.close();
+    ws.onerror = (e) => {
+      console.warn('Exchange WS error:', e);
+      ws.close();
+    };
 
     ws.onmessage = (event) => {
-      const msg: ExchangeMessage = JSON.parse(event.data);
+      let msg: ExchangeMessage;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        console.warn('Exchange WS: malformed message', event.data);
+        return;
+      }
       countRef.current++;
       setMessageCount(countRef.current);
 

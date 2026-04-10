@@ -19,15 +19,23 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * MCP SSE transport. Agents connect via HTTP:
  *   GET  /sse      — SSE stream for server→client messages
  *   POST /message  — client→server JSON-RPC requests
+ *
+ * When an API key is configured, both endpoints require
+ * an {@code Authorization: Bearer <key>} header.
  */
 public final class SseTransport implements McpTransport {
 
+    private static final System.Logger LOG = System.getLogger(SseTransport.class.getName());
     private static final Gson GSON = new Gson();
+    private static final String BEARER_PREFIX = "Bearer ";
+
     private final Server server;
     private final CopyOnWriteArrayList<AsyncContext> clients = new CopyOnWriteArrayList<>();
+    private final String apiKey;
     private McpProtocol protocol;
 
-    public SseTransport(int port) throws Exception {
+    public SseTransport(int port, String apiKey) throws Exception {
+        this.apiKey = apiKey;
         server = new Server(port);
 
         ServletContextHandler ctx = new ServletContextHandler();
@@ -72,10 +80,47 @@ public final class SseTransport implements McpTransport {
         }
     }
 
+    /**
+     * Validates the Bearer token on the request when auth is enabled.
+     * Returns true if the request is authorized, false if a 401 was sent.
+     */
+    private boolean checkAuth(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+        if (apiKey == null) {
+            return true;
+        }
+
+        String header = req.getHeader("Authorization");
+        if (header == null || !header.startsWith(BEARER_PREFIX)) {
+            LOG.log(System.Logger.Level.WARNING, "Rejected request: missing or malformed Authorization header");
+            sendUnauthorized(resp, "Missing or malformed Authorization header");
+            return false;
+        }
+
+        String token = header.substring(BEARER_PREFIX.length());
+        if (!apiKey.equals(token)) {
+            LOG.log(System.Logger.Level.WARNING, "Rejected request: invalid API key");
+            sendUnauthorized(resp, "Invalid API key");
+            return false;
+        }
+
+        return true;
+    }
+
+    private static void sendUnauthorized(HttpServletResponse resp, String message) throws IOException {
+        resp.setStatus(401);
+        resp.setContentType("application/json");
+        resp.setCharacterEncoding("UTF-8");
+        resp.getWriter().write("{\"error\":{\"code\":\"UNAUTHORIZED\",\"message\":\"" + message + "\"}}");
+    }
+
     @SuppressWarnings("serial")
     private class SseServlet extends HttpServlet {
         @Override
         protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+            if (!checkAuth(req, resp)) {
+                return;
+            }
+
             resp.setContentType("text/event-stream");
             resp.setCharacterEncoding("UTF-8");
             resp.setHeader("Cache-Control", "no-cache");
@@ -98,6 +143,10 @@ public final class SseTransport implements McpTransport {
         @Override
         protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
             resp.setHeader("Access-Control-Allow-Origin", "*");
+
+            if (!checkAuth(req, resp)) {
+                return;
+            }
 
             BufferedReader reader = req.getReader();
             StringBuilder body = new StringBuilder();
@@ -122,7 +171,7 @@ public final class SseTransport implements McpTransport {
         protected void doOptions(HttpServletRequest req, HttpServletResponse resp) {
             resp.setHeader("Access-Control-Allow-Origin", "*");
             resp.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-            resp.setHeader("Access-Control-Allow-Headers", "Content-Type");
+            resp.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
             resp.setStatus(204);
         }
     }

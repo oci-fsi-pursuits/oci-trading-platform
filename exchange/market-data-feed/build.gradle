@@ -21,3 +21,8 @@ dependencies {
 application {
   mainClass = 'exchange.feed.MarketDataFeedMain'
 }
+
+tasks.register('runSyntheticFeed', JavaExec) {
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'exchange.feed.SyntheticFeedMain'
+}

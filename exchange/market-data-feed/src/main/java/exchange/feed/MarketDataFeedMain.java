@@ -31,6 +31,7 @@ import java.nio.file.Path;
  */
 public final class MarketDataFeedMain {
 
+    private static final System.Logger LOG = System.getLogger(MarketDataFeedMain.class.getName());
     private static final String COINBASE_WS_URL = "wss://advanced-trade-ws.coinbase.com";
 
     public static void main(String[] args) throws Exception {
@@ -38,6 +39,8 @@ public final class MarketDataFeedMain {
         boolean embedded = false;
         double ratePerSec = 50.0;
         String cdpKeyFile = System.getenv("COINBASE_CDP_KEY_FILE");
+        String wsUrl = COINBASE_WS_URL;
+        String productIdsCsv = null;
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -45,25 +48,29 @@ public final class MarketDataFeedMain {
                 case "--embedded" -> embedded = true;
                 case "--rate" -> ratePerSec = Double.parseDouble(args[++i]);
                 case "--cdp-key-file" -> cdpKeyFile = args[++i];
+                case "--ws-url" -> wsUrl = args[++i];
+                case "--products" -> productIdsCsv = args[++i];
             }
         }
 
+        String[] productIds = productIdsCsv != null
+                ? productIdsCsv.split(",")
+                : new String[]{"BTC-USD", "ETH-USD"};
+
         if (cdpKeyFile == null) {
-            System.err.println("ERROR: CDP key file required.");
-            System.err.println("  --cdp-key-file <path/to/cdp_api_key.json>");
-            System.err.println("  or set COINBASE_CDP_KEY_FILE env var");
+            LOG.log(System.Logger.Level.ERROR, "CDP key file required. Use --cdp-key-file <path> or set COINBASE_CDP_KEY_FILE env var");
             System.exit(1);
         }
 
         CdpKey cdpKey = loadCdpKey(cdpKeyFile);
         boolean useUdp = exchangeHost != null;
 
-        System.out.println("=== Coinbase Live Feed ===");
-        System.out.println("Mode:       " + (useUdp ? "UDP → " + exchangeHost : "IPC (co-located)"));
-        System.out.println("Rate:       " + ratePerSec + " orders/sec");
-        System.out.println("CDP Key:    " + cdpKey.id.substring(0, 8) + "...");
-        System.out.println("Coinbase:   " + COINBASE_WS_URL);
-        System.out.println();
+        LOG.log(System.Logger.Level.INFO, "=== Coinbase Live Feed ===");
+        LOG.log(System.Logger.Level.INFO, "Mode:       {0}", useUdp ? "UDP -> " + exchangeHost : "IPC (co-located)");
+        LOG.log(System.Logger.Level.INFO, "Rate:       {0} orders/sec", ratePerSec);
+        LOG.log(System.Logger.Level.INFO, "CDP Key:    {0}...", cdpKey.id.substring(0, 8));
+        LOG.log(System.Logger.Level.INFO, "Coinbase:   {0}", wsUrl);
+        LOG.log(System.Logger.Level.INFO, "Products:   {0}", String.join(", ", productIds));
 
         final MediaDriver driver;
 
@@ -77,7 +84,7 @@ public final class MarketDataFeedMain {
                     .dirDeleteOnShutdown(true);
 
             driver = MediaDriver.launch(driverCtx);
-            System.out.println("MediaDriver launched: " + driverCtx.aeronDirectoryName());
+            LOG.log(System.Logger.Level.INFO, "MediaDriver launched: {0}", driverCtx.aeronDirectoryName());
         } else {
             driver = null;
         }
@@ -95,31 +102,31 @@ public final class MarketDataFeedMain {
 
         Publication orderPub = aeron.addPublication(channel, AeronChannels.STREAM_ORDER_IN);
 
-        System.out.println("Waiting for Aeron publication to connect...");
+        LOG.log(System.Logger.Level.INFO, "Waiting for Aeron publication to connect...");
         long deadline = System.currentTimeMillis() + 30_000;
         while (!orderPub.isConnected() && System.currentTimeMillis() < deadline) {
             Thread.onSpinWait();
         }
 
         if (!orderPub.isConnected()) {
-            System.err.println("ERROR: Publication did not connect within 30s");
+            LOG.log(System.Logger.Level.ERROR, "Publication did not connect within 30s");
             System.exit(1);
         }
-        System.out.println("Aeron publication connected.");
+        LOG.log(System.Logger.Level.INFO, "Aeron publication connected.");
 
         OrderEncoder encoder = new OrderEncoder(orderPub);
         LiveFeedPublisher feedPublisher = new LiveFeedPublisher(encoder, ratePerSec);
 
         CoinbaseFeedClient feedClient = new CoinbaseFeedClient(
-                COINBASE_WS_URL,
-                new String[]{"BTC-USD", "ETH-USD"},
+                wsUrl,
+                productIds,
                 feedPublisher,
                 cdpKey.id,
                 cdpKey.privateKey
         );
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            System.out.println("\nShutting down...");
+            LOG.log(System.Logger.Level.INFO, "Shutting down...");
             feedClient.close();
             feedPublisher.stop();
             aeron.close();
@@ -130,18 +137,40 @@ public final class MarketDataFeedMain {
 
         feedClient.connect();
 
-        // Keep main thread alive — feed publisher runs on its own timer thread
-        Thread.currentThread().join();
+        // Health check loop — log stats every 30s so operators know the feed is alive
+        while (!Thread.currentThread().isInterrupted()) {
+            try {
+                Thread.sleep(30_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            LOG.log(System.Logger.Level.INFO,
+                    "[health] orders_sent={0} backpressure_drops={1} pub_connected={2}",
+                    feedPublisher.ordersSent(),
+                    feedPublisher.backpressureCount(),
+                    orderPub.isConnected());
+        }
     }
 
     private static CdpKey loadCdpKey(String path) throws IOException {
         String json = Files.readString(Path.of(path));
         JsonObject obj = new Gson().fromJson(json, JsonObject.class);
 
+        if (obj == null || !obj.has("id") || !obj.has("privateKey")) {
+            throw new IllegalArgumentException(
+                    "CDP key file must contain \"id\" and \"privateKey\" fields: " + path);
+        }
+
         String id = obj.get("id").getAsString();
         String privateKey = obj.get("privateKey").getAsString();
 
-        System.out.println("Loaded CDP key: " + id);
+        if (id.isBlank() || privateKey.isBlank()) {
+            throw new IllegalArgumentException(
+                    "CDP key file has empty \"id\" or \"privateKey\": " + path);
+        }
+
+        LOG.log(System.Logger.Level.INFO, "Loaded CDP key: {0}", id);
         return new CdpKey(id, privateKey);
     }
 

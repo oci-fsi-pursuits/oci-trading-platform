@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 @ClientEndpoint
 public final class CoinbaseFeedClient {
 
+    private static final System.Logger LOG = System.getLogger(CoinbaseFeedClient.class.getName());
     private static final int MAX_RECONNECT_DELAY_MS = 30_000;
     private static final Gson GSON = new Gson();
     private static final Base64.Encoder BASE64URL = Base64.getUrlEncoder().withoutPadding();
@@ -65,9 +66,9 @@ public final class CoinbaseFeedClient {
             WebSocketContainer container = ContainerProvider.getWebSocketContainer();
             container.setDefaultMaxTextMessageBufferSize(65_536);
             session = container.connectToServer(this, URI.create(wsUrl));
-            System.out.println("Connected to Coinbase WebSocket");
+            LOG.log(System.Logger.Level.INFO, "Connected to Coinbase WebSocket");
         } catch (Exception e) {
-            System.err.println("Failed to connect to Coinbase: " + e.getMessage());
+            LOG.log(System.Logger.Level.ERROR, "Failed to connect to Coinbase: {0}", e.getMessage());
             scheduleReconnect();
         }
     }
@@ -75,11 +76,11 @@ public final class CoinbaseFeedClient {
     @OnOpen
     public void onOpen(Session session) {
         reconnectAttempts = 0;
-        System.out.println("Coinbase WS open, subscribing to ticker...");
+        LOG.log(System.Logger.Level.INFO, "Coinbase WS open, subscribing to ticker...");
 
         String jwt = generateJwt();
         if (jwt == null) {
-            System.err.println("Failed to generate JWT — cannot subscribe");
+            LOG.log(System.Logger.Level.ERROR, "Failed to generate JWT — cannot subscribe");
             return;
         }
 
@@ -97,9 +98,9 @@ public final class CoinbaseFeedClient {
         try {
             String msg = GSON.toJson(subscribe);
             session.getBasicRemote().sendText(msg);
-            System.out.println("Subscribed to: " + String.join(", ", productIds));
+            LOG.log(System.Logger.Level.INFO, "Subscribed to: {0}", String.join(", ", productIds));
         } catch (IOException e) {
-            System.err.println("Failed to send subscribe: " + e.getMessage());
+            LOG.log(System.Logger.Level.ERROR, "Failed to send subscribe: {0}", e.getMessage());
         }
     }
 
@@ -129,22 +130,20 @@ public final class CoinbaseFeedClient {
                     }
                 }
             } else if ("subscriptions".equals(channel)) {
-                System.out.println("Coinbase subscription confirmed");
+                LOG.log(System.Logger.Level.INFO, "Coinbase subscription confirmed");
             } else if ("error".equals(type)) {
                 String msg = json.has("message") ? json.get("message").getAsString() : "unknown";
-                System.err.println("Coinbase error: " + msg);
-                if (json.has("reason")) {
-                    System.err.println("  reason: " + json.get("reason").getAsString());
-                }
+                String reason = json.has("reason") ? json.get("reason").getAsString() : "";
+                LOG.log(System.Logger.Level.ERROR, "Coinbase error: {0} reason={1}", msg, reason);
             }
         } catch (Exception e) {
-            System.err.println("Error parsing Coinbase message: " + e.getMessage());
+            LOG.log(System.Logger.Level.WARNING, "Error parsing Coinbase message: {0}", e.getMessage());
         }
     }
 
     @OnClose
     public void onClose(Session session, CloseReason reason) {
-        System.out.println("Coinbase WS closed: " + reason);
+        LOG.log(System.Logger.Level.INFO, "Coinbase WS closed: {0}", reason);
         if (running) {
             scheduleReconnect();
         }
@@ -152,7 +151,10 @@ public final class CoinbaseFeedClient {
 
     @OnError
     public void onError(Session session, Throwable error) {
-        System.err.println("Coinbase WS error: " + error.getMessage());
+        LOG.log(System.Logger.Level.ERROR, "Coinbase WS error: {0}", error.getMessage());
+        if (running) {
+            scheduleReconnect();
+        }
     }
 
     /**
@@ -195,8 +197,7 @@ public final class CoinbaseFeedClient {
 
             return signingInput + "." + BASE64URL.encodeToString(sig);
         } catch (Exception e) {
-            System.err.println("JWT generation failed: " + e.getMessage());
-            e.printStackTrace();
+            LOG.log(System.Logger.Level.ERROR, "JWT generation failed", e);
             return null;
         }
     }
@@ -232,7 +233,7 @@ public final class CoinbaseFeedClient {
 
         int delayMs = Math.min(1000 * (1 << reconnectAttempts), MAX_RECONNECT_DELAY_MS);
         reconnectAttempts++;
-        System.out.println("Reconnecting in " + delayMs + "ms (attempt " + reconnectAttempts + ")...");
+        LOG.log(System.Logger.Level.INFO, "Reconnecting in {0}ms (attempt {1})...", delayMs, reconnectAttempts);
 
         reconnectExecutor.schedule(this::connect, delayMs, TimeUnit.MILLISECONDS);
     }

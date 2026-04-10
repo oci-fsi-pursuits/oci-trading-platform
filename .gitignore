@@ -41,3 +41,5 @@ infra/*.tfstate.backup
 .env
 .env.local
 *.log
+.gstack/
+gradle.properties

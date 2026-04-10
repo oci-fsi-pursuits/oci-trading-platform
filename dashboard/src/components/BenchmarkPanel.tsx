@@ -14,10 +14,11 @@ const COMPETITORS = [
 export function BenchmarkPanel({ latency }: BenchmarkPanelProps) {
   const ociP99 = latency.count > 0 ? latency.p99 : null;
 
-  const entries = [
-    ...COMPETITORS,
-    { name: 'OCI (BM.Optimized3.36)', p99: ociP99 ?? 0, color: '#C74634' },
-  ].sort((a, b) => a.p99 - b.p99);
+  const ociEntry = { name: 'OCI (BM.Optimized3.36)', p99: ociP99 ?? 0, color: '#C74634' };
+
+  const entries = ociP99 !== null
+    ? [...COMPETITORS, ociEntry].sort((a, b) => a.p99 - b.p99)
+    : [ociEntry, ...COMPETITORS];
 
   const maxP99 = Math.max(...entries.map(e => e.p99), 1);
 

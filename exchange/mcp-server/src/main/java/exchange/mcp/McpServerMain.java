@@ -16,17 +16,27 @@ import io.aeron.Aeron;
  */
 public final class McpServerMain {
 
+    private static final System.Logger LOG = System.getLogger(McpServerMain.class.getName());
+
     public static void main(String[] args) throws Exception {
         String transport = "stdio";
         int ssePort = 3000;
         long startingBalance = 1_000_000_00000000L; // $1M in fixed-point (8 decimals)
+        String apiKey = null;
 
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--stdio" -> transport = "stdio";
                 case "--sse" -> { transport = "sse"; ssePort = Integer.parseInt(args[++i]); }
                 case "--balance" -> startingBalance = (long) (Double.parseDouble(args[++i]) * 100_000_000L);
+                case "--api-key" -> apiKey = args[++i];
             }
+        }
+
+        if (apiKey != null) {
+            LOG.log(System.Logger.Level.INFO, "API key authentication enabled");
+        } else {
+            LOG.log(System.Logger.Level.INFO, "Running in demo mode (no authentication)");
         }
 
         Aeron.Context aeronCtx = new Aeron.Context()
@@ -39,11 +49,11 @@ public final class McpServerMain {
 
         McpTransport mcpTransport;
         if ("sse".equals(transport)) {
-            mcpTransport = new SseTransport(ssePort);
-            System.err.println("MCP server listening on SSE port " + ssePort);
+            mcpTransport = new SseTransport(ssePort, apiKey);
+            LOG.log(System.Logger.Level.INFO, "MCP server listening on SSE port {0}", ssePort);
         } else {
-            mcpTransport = new StdioTransport();
-            System.err.println("MCP server ready on stdio");
+            mcpTransport = new StdioTransport(apiKey);
+            LOG.log(System.Logger.Level.INFO, "MCP server ready on stdio");
         }
 
         McpProtocol protocol = new McpProtocol(exchangeClient, agentState, mcpTransport);
