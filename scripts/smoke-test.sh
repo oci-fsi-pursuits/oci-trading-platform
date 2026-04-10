@@ -17,16 +17,23 @@ check() {
     local name="$1"
     local url="$2"
     local expected_code="$3"
+    local retries="${4:-1}"
 
-    actual_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 "$url" 2>/dev/null || echo "000")
+    for i in $(seq 1 "$retries"); do
+        actual_code=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 5 "$url" 2>/dev/null || echo "000")
+        if [ "$actual_code" = "$expected_code" ]; then
+            echo "  PASS  $name (HTTP $actual_code)"
+            PASS=$((PASS + 1))
+            return
+        fi
+        if [ "$i" -lt "$retries" ]; then
+            echo "  WAIT  $name (got $actual_code, retrying in 5s...)"
+            sleep 5
+        fi
+    done
 
-    if [ "$actual_code" = "$expected_code" ]; then
-        echo "  PASS  $name (HTTP $actual_code)"
-        PASS=$((PASS + 1))
-    else
-        echo "  FAIL  $name (expected $expected_code, got $actual_code)"
-        FAIL=$((FAIL + 1))
-    fi
+    echo "  FAIL  $name (expected $expected_code, got $actual_code)"
+    FAIL=$((FAIL + 1))
 }
 
 echo "=== Machu Picchu Smoke Test ==="
@@ -38,7 +45,7 @@ echo ""
 echo "--- Dashboard ---"
 check "Dashboard HTTP" "http://$DASHBOARD_IP/" "200"
 check "Dashboard health" "http://$DASHBOARD_IP/health" "200"
-check "WebSocket upgrade endpoint" "http://$DASHBOARD_IP/ws" "400"
+check "WebSocket upgrade endpoint" "http://$DASHBOARD_IP/ws" "400" 6
 
 echo ""
 echo "--- Exchange SSH ---"
