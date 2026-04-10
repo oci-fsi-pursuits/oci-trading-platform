@@ -5,9 +5,11 @@ build/
 
 # Java
 *.class
-*.jar
 *.war
 *.ear
+# Jars (except gradle wrapper)
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
 
 # IDE
 .idea/

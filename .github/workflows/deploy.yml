@@ -25,6 +25,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  issues: write
 
 env:
   ENVIRONMENT: ${{ github.event.inputs.environment || 'single-node' }}
@@ -34,6 +35,8 @@ env:
   TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
   AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+  AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+  AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
 
 jobs:
   deploy:
@@ -166,26 +169,30 @@ jobs:
                 : ':warning: Deployment failed. Check the [workflow run](' + context.serverUrl + '/' + context.repo.owner + '/' + context.repo.repo + '/actions/runs/' + context.runId + ') for details.'
             ].join('\n');
 
-            // Find the PR that triggered this merge
-            const prs = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              commit_sha: context.sha
-            });
+            try {
+              // Find the PR that triggered this merge
+              const prs = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                commit_sha: context.sha
+              });
 
-            if (prs.data.length > 0) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prs.data[0].number,
-                body
-              });
-            } else {
-              // No PR found, post as commit comment
-              await github.rest.repos.createCommitComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                commit_sha: context.sha,
-                body
-              });
+              if (prs.data.length > 0) {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prs.data[0].number,
+                  body
+                });
+              } else {
+                await github.rest.repos.createCommitComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  commit_sha: context.sha,
+                  body
+                });
+              }
+            } catch (e) {
+              console.log('Could not post comment:', e.message);
+              console.log('Deployment summary:\n' + body);
             }
