@@ -9,11 +9,12 @@
     - base
     - java
 
-- name: Deploy matching engine
+- name: Deploy matching engine + synthetic feed
   hosts: exchange
   become: true
   vars:
     exchange_jar_path: "{{ playbook_dir }}/../exchange/gateway/build/libs/"
+    feed_jar_path: "{{ playbook_dir }}/../exchange/market-data-feed/build/libs/"
   roles:
     - exchange
 

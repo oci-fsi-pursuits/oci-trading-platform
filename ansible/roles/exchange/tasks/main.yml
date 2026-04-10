@@ -45,8 +45,33 @@
     group: exchange
     mode: "0755"
 
+- name: Copy market data feed JARs
+  ansible.builtin.copy:
+    src: "{{ feed_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  when: feed_jar_path is defined
+  notify: restart synthetic-feed
+
+- name: Deploy synthetic feed systemd service
+  ansible.builtin.template:
+    src: synthetic-feed.service.j2
+    dest: /etc/systemd/system/synthetic-feed.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart synthetic-feed
+
 - name: Enable and start exchange service
   ansible.builtin.systemd:
     name: exchange
+    state: started
+    enabled: true
+
+- name: Enable and start synthetic feed service
+  ansible.builtin.systemd:
+    name: synthetic-feed
     state: started
     enabled: true

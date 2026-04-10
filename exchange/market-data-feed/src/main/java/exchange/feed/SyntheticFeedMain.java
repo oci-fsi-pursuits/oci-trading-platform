@@ -91,7 +91,7 @@ public final class SyntheticFeedMain {
         LOG.log(System.Logger.Level.INFO, "Waiting for Aeron publication to connect...");
         long deadline = System.currentTimeMillis() + 30_000;
         while (!orderPub.isConnected() && System.currentTimeMillis() < deadline) {
-            Thread.onSpinWait();
+            LockSupport.parkNanos(1_000_000);
         }
 
         if (!orderPub.isConnected()) {

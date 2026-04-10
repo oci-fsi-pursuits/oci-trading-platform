@@ -7,3 +7,8 @@
   ansible.builtin.systemd:
     name: exchange
     state: restarted
+
+- name: restart synthetic-feed
+  ansible.builtin.systemd:
+    name: synthetic-feed
+    state: restarted

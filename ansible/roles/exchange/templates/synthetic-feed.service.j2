@@ -1,0 +1,29 @@
+[Unit]
+Description=Machu Picchu Synthetic Market Data Feed
+After=exchange.service
+Requires=exchange.service
+
+[Service]
+Type=simple
+User=exchange
+Group=exchange
+WorkingDirectory=/opt/exchange
+
+ExecStart=/opt/java/bin/java \
+    -Xms512m -Xmx512m \
+    -XX:+UseZGC \
+    -Daeron.dir=/dev/shm/machu-picchu-aeron \
+    -cp "/opt/exchange/lib/*" \
+    exchange.feed.SyntheticFeedMain \
+    --rate {{ synthetic_feed_rate | default('50') }} \
+    --tick-interval {{ synthetic_feed_tick_ms | default('1000') }}
+
+Restart=on-failure
+RestartSec=10
+LimitNOFILE=65536
+
+StandardOutput=append:/var/log/exchange/synthetic-feed.log
+StandardError=append:/var/log/exchange/synthetic-feed.log
+
+[Install]
+WantedBy=multi-user.target
