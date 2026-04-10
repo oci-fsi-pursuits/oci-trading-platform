@@ -1,0 +1,32 @@
+---
+# Deploy and configure the load generator
+
+- name: Copy load generator JARs
+  ansible.builtin.copy:
+    src: "{{ loadgen_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+
+- name: Deploy load generator systemd service
+  ansible.builtin.template:
+    src: load-generator.service.j2
+    dest: /etc/systemd/system/load-generator.service
+    mode: "0644"
+  notify: reload systemd
+
+- name: Deploy load generator JVM options
+  ansible.builtin.template:
+    src: loadgen-jvm-options.conf.j2
+    dest: /opt/exchange/conf/jvm-options.conf
+    owner: exchange
+    group: exchange
+    mode: "0644"
+
+# Load generator is started on-demand, not auto-started
+- name: Ensure load generator service is stopped
+  ansible.builtin.systemd:
+    name: load-generator
+    state: stopped
+    enabled: false

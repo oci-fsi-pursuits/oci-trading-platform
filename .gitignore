@@ -1,0 +1,45 @@
+# Gradle
+build/
+.gradle/
+*.gradle.kts.bak
+
+# Java
+*.class
+*.war
+*.ear
+# Jars (except gradle wrapper)
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+out/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+*.swp
+*.swo
+*~
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Terraform
+infra/.terraform/
+infra/*.tfplan
+infra/*.tfstate
+infra/*.tfstate.backup
+
+# Misc
+.env
+.env.local
+*.log
+.gstack/
+gradle.properties

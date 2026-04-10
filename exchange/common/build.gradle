@@ -1,0 +1,47 @@
+plugins {
+  id 'java-library'
+}
+
+dependencies {
+  api "io.aeron:aeron-all:${rootProject.ext.aeronVersion}"
+  api "uk.co.real-logic:sbe-all:${rootProject.ext.sbeVersion}"
+  api "org.hdrhistogram:HdrHistogram:${rootProject.ext.hdrHistogramVersion}"
+
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+}
+
+def sbeSchemaDir = layout.projectDirectory.dir('src/main/resources/sbe')
+def sbeOutputDir = layout.buildDirectory.dir('generated/sbe/java')
+
+tasks.register('generateSbe', JavaExec) {
+  description = 'Generate Java codecs from SBE schema'
+  group = 'codegen'
+
+  classpath = configurations.compileClasspath
+  mainClass = 'uk.co.real_logic.sbe.SbeTool'
+
+  systemProperty 'sbe.output.dir', sbeOutputDir.get().asFile.absolutePath
+  systemProperty 'sbe.target.language', 'Java'
+  systemProperty 'sbe.validation.stop.on.error', 'true'
+
+  args fileTree(sbeSchemaDir).matching { include '*.xml' }.files
+
+  inputs.dir sbeSchemaDir
+  outputs.dir sbeOutputDir
+
+  doFirst {
+    sbeOutputDir.get().asFile.mkdirs()
+  }
+}
+
+sourceSets {
+  main {
+    java {
+      srcDir sbeOutputDir
+    }
+  }
+}
+
+tasks.named('compileJava') {
+  dependsOn 'generateSbe'
+}

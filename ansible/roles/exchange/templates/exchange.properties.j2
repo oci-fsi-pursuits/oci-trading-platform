@@ -1,0 +1,17 @@
+# Machu Picchu Exchange Configuration
+# Managed by Ansible — do not edit manually
+
+# Aeron
+exchange.aeron.dir=/dev/shm/machu-picchu-aeron
+aeron.threading.mode=DEDICATED
+aeron.sender.idle.strategy=org.agrona.concurrent.BusySpinIdleStrategy
+aeron.receiver.idle.strategy=org.agrona.concurrent.BusySpinIdleStrategy
+aeron.conductor.idle.strategy=org.agrona.concurrent.BusySpinIdleStrategy
+
+# Matching Engine
+exchange.symbols=BTC_USD,ETH_USD
+exchange.order.pool.size={{ exchange_order_pool_size | default(1000000) }}
+
+# Networking
+exchange.bind.address={{ private_ip }}
+exchange.ws.port={{ ws_bridge_port | default(8080) }}

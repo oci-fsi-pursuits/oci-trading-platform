@@ -1,0 +1,36 @@
+---
+# Machu Picchu — Full deployment playbook
+# Usage: ansible-playbook -i inventory/terraform-inventory.py site.yml
+
+- name: Base OS tuning (all hosts)
+  hosts: all
+  become: true
+  roles:
+    - base
+    - java
+
+- name: Deploy matching engine + ws-bridge + synthetic feed
+  hosts: exchange
+  become: true
+  vars:
+    exchange_jar_path: "{{ playbook_dir }}/../exchange/gateway/build/libs/"
+    wsbridge_jar_path: "{{ playbook_dir }}/../exchange/ws-bridge/build/libs/"
+    feed_jar_path: "{{ playbook_dir }}/../exchange/market-data-feed/build/libs/"
+  roles:
+    - exchange
+
+- name: Deploy load generator
+  hosts: loadgen
+  become: true
+  vars:
+    loadgen_jar_path: "{{ playbook_dir }}/../exchange/load-generator/build/libs/"
+  roles:
+    - load-gen
+
+- name: Deploy dashboard
+  hosts: dashboard
+  become: true
+  vars:
+    dashboard_build_path: "{{ playbook_dir }}/../dashboard/dist"
+  roles:
+    - dashboard

@@ -1,0 +1,122 @@
+---
+# Base OS tuning for low-latency exchange workloads on OCI bare metal
+
+- name: Disable firewalld (security lists handle network policy)
+  ansible.builtin.systemd:
+    name: firewalld
+    state: stopped
+    enabled: false
+  ignore_errors: true
+
+- name: Enable EPEL repository
+  ansible.builtin.dnf:
+    name: oracle-epel-release-el{{ ansible_distribution_major_version }}
+    state: present
+  ignore_errors: true
+
+- name: Install base packages
+  ansible.builtin.dnf:
+    name:
+      - chrony
+      - sysstat
+      - numactl
+      - tuned
+      - unzip
+      - git
+    state: present
+
+- name: Install optional packages (EPEL)
+  ansible.builtin.dnf:
+    name:
+      - htop
+      - perf
+    state: present
+  ignore_errors: true
+
+- name: Enable chronyd for time sync
+  ansible.builtin.systemd:
+    name: chronyd
+    state: started
+    enabled: true
+
+- name: Set tuned profile to latency-performance
+  ansible.builtin.command: tuned-adm profile latency-performance
+  changed_when: true
+
+- name: Configure kernel parameters for low latency
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - { key: "vm.swappiness", value: "1" }
+    - { key: "vm.dirty_ratio", value: "10" }
+    - { key: "vm.dirty_background_ratio", value: "5" }
+    - { key: "net.core.rmem_max", value: "8388608" }
+    - { key: "net.core.wmem_max", value: "8388608" }
+    - { key: "net.core.rmem_default", value: "1048576" }
+    - { key: "net.core.wmem_default", value: "1048576" }
+    - { key: "net.core.netdev_max_backlog", value: "5000" }
+
+- name: Configure scheduler tuning (kernel-dependent)
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - { key: "kernel.sched_min_granularity_ns", value: "1000000" }
+  ignore_errors: true
+
+- name: Disable transparent hugepages
+  ansible.builtin.shell: |
+    echo never > /sys/kernel/mm/transparent_hugepage/enabled
+    echo never > /sys/kernel/mm/transparent_hugepage/defrag
+  changed_when: true
+
+- name: Persist THP disable via systemd
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/disable-thp.service
+    content: |
+      [Unit]
+      Description=Disable Transparent Huge Pages
+      DefaultDependencies=no
+      After=sysinit.target local-fs.target
+      Before=basic.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'echo never > /sys/kernel/mm/transparent_hugepage/enabled && echo never > /sys/kernel/mm/transparent_hugepage/defrag'
+
+      [Install]
+      WantedBy=basic.target
+    mode: "0644"
+
+- name: Enable THP disable service
+  ansible.builtin.systemd:
+    name: disable-thp
+    enabled: true
+    daemon_reload: true
+
+- name: Create application user
+  ansible.builtin.user:
+    name: exchange
+    shell: /bin/bash
+    create_home: true
+
+- name: Create application directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: exchange
+    group: exchange
+    mode: "0755"
+  loop:
+    - /opt/exchange
+    - /opt/exchange/lib
+    - /opt/exchange/conf
+    - /opt/exchange/logs
+    - /var/log/exchange

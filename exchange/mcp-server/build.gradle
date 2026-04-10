@@ -1,0 +1,22 @@
+plugins {
+  id 'java'
+  id 'application'
+}
+
+dependencies {
+  implementation project(':exchange:common')
+  implementation project(':exchange:gateway')
+
+  // JSON for MCP protocol (JSON-RPC 2.0)
+  implementation 'com.google.code.gson:gson:2.11.0'
+
+  // Jetty for SSE transport
+  implementation "org.eclipse.jetty:jetty-server:${rootProject.ext.jettyVersion}"
+  implementation "org.eclipse.jetty.ee10:jetty-ee10-servlet:${rootProject.ext.jettyVersion}"
+
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+}
+
+application {
+  mainClass = 'exchange.mcp.McpServerMain'
+}

@@ -1,0 +1,28 @@
+plugins {
+  id 'java'
+  id 'application'
+}
+
+dependencies {
+  implementation project(':exchange:common')
+  implementation project(':exchange:gateway')
+
+  // Tyrus — standalone JSR 356 WebSocket client (no container needed)
+  implementation 'org.glassfish.tyrus.bundles:tyrus-standalone-client:2.2.0'
+
+  // JSON parsing
+  implementation 'com.google.code.gson:gson:2.11.0'
+
+  // JWT signing uses Java 21 native Ed25519 — no extra deps needed
+
+  testImplementation "org.junit.jupiter:junit-jupiter:${rootProject.ext.junitVersion}"
+}
+
+application {
+  mainClass = 'exchange.feed.MarketDataFeedMain'
+}
+
+tasks.register('runSyntheticFeed', JavaExec) {
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass = 'exchange.feed.SyntheticFeedMain'
+}

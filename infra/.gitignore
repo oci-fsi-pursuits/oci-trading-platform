@@ -1,0 +1,10 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+*.tfvars.json
+crash.log
+
+# Keep lock file in version control
+!.terraform.lock.hcl

@@ -1,0 +1,102 @@
+---
+# Deploy and configure the matching engine + gateway
+
+- name: Copy exchange application JARs
+  ansible.builtin.copy:
+    src: "{{ exchange_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  notify: restart exchange
+
+- name: Deploy exchange configuration
+  ansible.builtin.template:
+    src: exchange.properties.j2
+    dest: /opt/exchange/conf/exchange.properties
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  notify: restart exchange
+
+- name: Deploy JVM options
+  ansible.builtin.template:
+    src: jvm-options.conf.j2
+    dest: /opt/exchange/conf/jvm-options.conf
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  notify: restart exchange
+
+- name: Deploy exchange systemd service
+  ansible.builtin.template:
+    src: exchange.service.j2
+    dest: /etc/systemd/system/exchange.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart exchange
+
+- name: Create Aeron shared directory
+  ansible.builtin.file:
+    path: /dev/shm/machu-picchu-aeron
+    state: directory
+    owner: exchange
+    group: exchange
+    mode: "0755"
+
+- name: Copy WS bridge JARs
+  ansible.builtin.copy:
+    src: "{{ wsbridge_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  when: wsbridge_jar_path is defined
+  notify: restart ws-bridge
+
+- name: Deploy WS bridge systemd service
+  ansible.builtin.template:
+    src: ws-bridge.service.j2
+    dest: /etc/systemd/system/ws-bridge.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart ws-bridge
+
+- name: Copy market data feed JARs
+  ansible.builtin.copy:
+    src: "{{ feed_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  when: feed_jar_path is defined
+  notify: restart synthetic-feed
+
+- name: Deploy synthetic feed systemd service
+  ansible.builtin.template:
+    src: synthetic-feed.service.j2
+    dest: /etc/systemd/system/synthetic-feed.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart synthetic-feed
+
+- name: Enable and start exchange service
+  ansible.builtin.systemd:
+    name: exchange
+    state: started
+    enabled: true
+
+- name: Enable and start WS bridge service
+  ansible.builtin.systemd:
+    name: ws-bridge
+    state: started
+    enabled: true
+
+- name: Enable and start synthetic feed service
+  ansible.builtin.systemd:
+    name: synthetic-feed
+    state: started
+    enabled: true

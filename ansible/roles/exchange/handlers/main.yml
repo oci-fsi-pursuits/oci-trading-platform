@@ -1,0 +1,19 @@
+---
+- name: reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: restart exchange
+  ansible.builtin.systemd:
+    name: exchange
+    state: restarted
+
+- name: restart ws-bridge
+  ansible.builtin.systemd:
+    name: ws-bridge
+    state: restarted
+
+- name: restart synthetic-feed
+  ansible.builtin.systemd:
+    name: synthetic-feed
+    state: restarted
