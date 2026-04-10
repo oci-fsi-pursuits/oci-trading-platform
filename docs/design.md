@@ -403,6 +403,222 @@ Channel 5: Load Generator → Gateway  UDP    stream 1006  RELIABLE    OrderEntr
 
 All exchange JVMs use ZGC (`-XX:+UseZGC`) for sub-1ms GC pauses. Epsilon GC is used only in JMH benchmark tests to verify zero-allocation hot path. The matching engine thread is pinned to isolated cores via `taskset` (Ansible-managed), but GC is JVM-wide, so ZGC ensures non-hot-path allocations (gateway JSON parsing, MCP serialization) don't cause STW pauses on the matching engine thread.
 
+## Benchmark Methodology
+
+This section defines the benchmark methodology for producing defensible latency numbers on OCI bare metal. Every parameter is chosen to withstand scrutiny from FSI CTOs and performance engineers. The methodology follows established practices from Gil Tene's coordinated omission research and STAC benchmark standards.
+
+### 1. Timestamp Points
+
+Four `System.nanoTime()` timestamps define the latency measurement boundaries. Each is captured at a precise code location:
+
+| Point | Name | Code Location | Captured By |
+|-------|------|---------------|-------------|
+| **T1** | Ingest | `OrderEncoder.submitOrder()` — first line, before SBE encoding begins | `long ingestNs = System.nanoTime()` |
+| **T2** | Publish | `OrderDispatcher.dispatchOrderEntry()` — on receipt from Aeron subscription, before dispatching to `MatchingEngine.newOrder()` | `System.nanoTime()` re-stamped at dispatcher (not the sender's T2) |
+| **T3** | Match | `ExecutionReportPublisher.onFill()` — first line of the fill callback, after `OrderBook.match()` completes the price-time priority walk | `long matchNs = System.nanoTime()` |
+| **T4** | Egress | `ExecutionReportPublisher.encodeExecutionReport()` — final field written to the SBE execution report, just before `Publication.offer()` | `.egressNs(System.nanoTime())` |
+
+**Two latency measurements are derived:**
+- **Matching latency (T3 - T2):** Pure matching engine time. Measures the interval from order receipt at the dispatcher through the full CLOB price-time priority matching loop. This is the primary benchmark number.
+- **End-to-end latency (T4 - T1):** Full pipeline from order creation through SBE encoding, Aeron IPC transport, matching, execution report encoding, and egress publication. Includes serialization and transport overhead.
+
+**Clock source:** `System.nanoTime()` on a single JVM. All four timestamps are captured on the same thread (the matching engine is single-threaded by design), eliminating cross-thread clock skew. `System.nanoTime()` uses `CLOCK_MONOTONIC` on Linux, backed by the TSC (Time Stamp Counter) on Intel Xeon — sub-nanosecond read cost, monotonic guarantees. Note: T2 is re-stamped at the `OrderDispatcher` rather than using the sender's value, which ensures all timestamps originate from the same JVM even when the load generator runs in a separate process.
+
+### 2. Warmup Protocol
+
+JIT compilation, class loading, and memory subsystem warmup produce wildly non-representative latencies during the first seconds of execution. The warmup protocol ensures measurements begin only after steady state.
+
+- **Duration:** 30 seconds minimum (configurable via `--warmup` flag on `LoadGeneratorMain`).
+- **Workload:** Identical workload mix and rate as the measurement phase. The warmup must exercise every code path that will be measured — limit orders, market orders, cancels, partial fills, full fills, book insertions, and book removals.
+- **JIT stabilization:** On Java 21+ with C2 compiler, most hot methods compile within 10,000 invocations. At 100K orders/sec, all hot paths compile within the first 100ms. The remaining 29.9 seconds ensure tiered compilation (C1 -> C2) has fully stabilized and that deoptimization traps have been resolved.
+- **Steady-state detection:** Warmup is considered complete when P99 matching latency measured over a rolling 5-second window varies by less than 10% across three consecutive windows. The current implementation uses a fixed 30-second warmup; automated steady-state detection is a future enhancement.
+- **Histogram reset:** `LatencyRecorder.reset()` is called after warmup completes, discarding all warmup samples before measurement begins.
+
+### 3. Measurement Window
+
+- **Duration:** 60 seconds of active measurement after warmup (configurable via `--duration` flag).
+- **Statistical justification:** At 100K orders/sec, a 60-second window yields 6 million samples. At P99.99 (the 99.99th percentile), this provides 600 observations in the tail — sufficient for statistical confidence. At P99.9, there are 6,000 tail observations. For the target rate of 50K orders/sec, the window yields 3 million samples (300 at P99.99).
+- **Minimum sample count:** Reports must include total sample count. Results with fewer than 1 million samples should be flagged as preliminary.
+- **No early termination:** The measurement window runs to completion regardless of observed latencies. Early termination based on "good enough" numbers is a form of selection bias.
+
+### 4. Workload Mix
+
+| Order Type | Proportion | Rationale |
+|------------|-----------|-----------|
+| Limit orders (new) | 60% | Dominant order type on all major exchanges. Adds liquidity, exercises book insertion. |
+| Market orders | 20% | Immediately executable. Exercises the matching loop (price-time priority walk). |
+| Cancel requests | 20% | High cancel-to-trade ratios (10:1 to 50:1) are normal in HFT. Exercises book removal and order lookup. |
+
+**Implementation:** `LoadGenerator.sendBatch()` rolls a uniform random integer [0, 100) per order. Roll < 60 = limit, < 80 = market, >= 80 = cancel. This produces the exact 60/20/20 distribution in expectation.
+
+**Order parameters:**
+- **Price distribution:** Uniform over mid-price +/- 100 ticks (`PRICE_SPREAD_TICKS = 100`). This creates a realistic book with depth across multiple price levels while ensuring frequent crosses (limit orders priced through the spread become aggressors).
+- **Quantity distribution:** Uniform over 0.01 to 1.0 BTC (in satoshi units: `MIN_QUANTITY = SAT/100` to `MAX_QUANTITY = SAT`).
+- **Side:** 50/50 buy/sell, uniform random.
+- **Symbol:** 50/50 BTC-USD/ETH-USD, uniform random.
+- **Cancel targets:** Random order ID between 1 and the last resting order ID. Some cancels will target already-filled orders — this is intentional and realistic (cancel-reject is a valid code path that must be benchmarked).
+
+### 5. Book Depth (Pre-Seeding)
+
+Before the measurement window begins, the order book is pre-seeded with resting liquidity to ensure the matching engine operates against a realistic book state.
+
+- **Target depth:** 1,000 resting orders per side (2,000 total per symbol, 4,000 across both symbols).
+- **Seeding method:** During warmup, the 60% limit order flow naturally builds book depth. At 100K orders/sec with 60% limits and ~50% crossing (becoming fills), the book accumulates roughly 30K resting orders per second. After 30 seconds of warmup, the book is deeply seeded.
+- **Spread:** The +/- 100 tick price distribution creates approximately 200 distinct price levels per side (depending on fill activity), with an average of 5-10 orders per level.
+- **Verification:** After warmup completes, `OrderBook.orderCount()` is checked. If fewer than 500 resting orders per symbol, a warning is logged and additional seeding limit orders are injected before measurement begins.
+
+### 6. Throughput Targets
+
+| Rate | Purpose | Expected P99 |
+|------|---------|--------------|
+| 50K orders/sec | **Primary target.** Success criteria rate from design doc. | < 100 us |
+| 100K orders/sec | Burst capacity. Must sustain for 10 seconds without backpressure. | < 200 us |
+| 500K orders/sec | Stress test. Identify saturation point and degradation curve. | Measured |
+| 1M orders/sec | Theoretical ceiling. Expected to show backpressure. | Measured |
+
+**Batching:** The load generator sends orders in batches of 100 (`BATCH_SIZE = 100`). At 100K orders/sec, this means 1,000 batch sends per second with a 1ms interval between batches. Batching amortizes the `System.nanoTime()` call overhead and Aeron publication costs.
+
+### 7. Open-Loop Load Generation
+
+The load generator uses **open-loop** injection: orders are sent at a fixed rate regardless of whether previous orders have been acknowledged.
+
+**Why open-loop matters:** In a closed-loop system, the sender waits for a response before sending the next request. If the system stalls for 10ms, the sender pauses too — hiding the stall from the latency histogram. This is **coordinated omission** (Gil Tene, "How NOT to Measure Latency," 2013). A closed-loop benchmark at 100K req/sec that stalls for 10ms will appear to have perfect latency because the 10,000 requests that *should* have been sent during the stall were never sent and never measured.
+
+**Implementation in `LoadGeneratorMain.runPhase()`:**
+```
+long nextSendNs = System.nanoTime();
+while (System.nanoTime() < endNs) {
+    long now = System.nanoTime();
+    if (now >= nextSendNs) {
+        loadGen.sendBatch(BATCH_SIZE);
+        nextSendNs += intervalNs;
+        // If we fell behind, advance to now + interval (don't burst to catch up)
+        if (nextSendNs < now) {
+            nextSendNs = now + intervalNs;
+        }
+    }
+    execSub.poll(recorder, 100);
+}
+```
+
+The send schedule is driven by a monotonic clock, not by response arrival. If the matching engine stalls, the load generator continues sending — and the stalled requests accumulate realistic queuing delay that is captured in the histogram.
+
+**Catch-up behavior:** If the sender falls behind schedule (e.g., due to OS scheduling jitter), `nextSendNs` advances to `now + intervalNs` rather than bursting to catch up. This avoids artificial load spikes while still maintaining open-loop semantics for the measurement period.
+
+### 8. Coordinated Omission Correction
+
+Even with open-loop injection, coordinated omission can appear if the response-recording path shares the same thread as the send path. The current architecture polls execution reports on the same thread as order submission (`execSub.poll(recorder, 100)` interleaved with `sendBatch()`), so response recording only happens between send batches.
+
+**HdrHistogram configuration:**
+- `Histogram(MAX_LATENCY_NS=10_000_000_000, SIGNIFICANT_DIGITS=3)` — records values up to 10 seconds with 0.1% precision.
+- For coordinated omission correction, use `recordValueWithExpectedInterval(value, expectedIntervalNs)` instead of `recordValue(value)`. The expected interval = `1_000_000_000 / targetRate` (e.g., 10,000 ns at 100K orders/sec). HdrHistogram will automatically add intermediate samples for any recorded value that exceeds the expected interval, filling in the "missing" observations that coordinated omission would have hidden.
+
+**Current status:** The `LatencyRecorder` currently uses `recordValue()` (uncorrected). Switching to `recordValueWithExpectedInterval()` is a Phase 0.5 TODO. Both corrected and uncorrected histograms should be reported — the uncorrected histogram shows what the system *did* deliver; the corrected histogram shows what users *would have experienced*.
+
+### 9. Statistical Reporting
+
+All benchmark reports include the following percentiles:
+
+| Metric | Description |
+|--------|-------------|
+| **P50** | Median latency. Represents typical experience. |
+| **P90** | 90th percentile. Where degradation first appears. |
+| **P99** | 99th percentile. **Primary success metric.** Must be < 100 us for matching latency at 50K orders/sec. |
+| **P99.9** | 99.9th percentile. Captures JIT deoptimization, minor GC pauses, OS scheduling jitter. |
+| **P99.99** | 99.99th percentile. Captures major outliers. Requires > 100K samples for statistical validity. |
+| **Max** | Single worst observation. Always reported but not used as a success criterion (a single outlier is not statistically meaningful). |
+| **Min** | Best case. Sanity check — if min is unreasonably low, timestamps may be broken. |
+| **Count** | Total samples. Required for interpreting tail percentiles. |
+| **Mean** | Arithmetic mean. Reported but de-emphasized — means hide tail behavior. |
+
+**Histogram export:** HdrHistogram supports export in three formats:
+1. **Console percentile table** — `LatencyRecorder.printReport()` outputs P50/P90/P99/P99.9/max to stdout.
+2. **HdrHistogram log format** — `HistogramLogWriter` for post-hoc analysis with `HistogramLogAnalyzer` or [hdrhistogram.org](https://hdrhistogram.github.io/HdrHistogram/plotFiles.html).
+3. **Compressed binary** — `Histogram.encodeIntoCompressedByteBuffer()` for archival and cross-run comparison.
+
+Benchmark runs should export all three formats. The compressed binary is stored alongside the Aeron Archive recording for correlation between input replay and measured output.
+
+### 10. Reproducibility
+
+Reproducible benchmarks are non-negotiable for FSI credibility. A skeptical CTO will ask "can I run this myself and get the same numbers?" The answer must be yes.
+
+**Aeron Archive replay:** Every benchmark run records the full order stream to Aeron Archive. Replaying the identical input sequence through the matching engine produces deterministic matching outcomes (same fills, same book state) because the engine is single-threaded with deterministic price-time priority. Latency *distributions* will vary between replays (OS scheduling, thermal state), but matching *outcomes* are byte-for-byte identical.
+
+**CPU isolation (Ansible-managed via `base.yml`):**
+- `isolcpus=4-7` — Reserve cores 4-7 for the matching engine. The kernel scheduler will not place any other tasks on these cores.
+- `taskset -c 4` — Pin the matching engine JVM's hot thread to core 4. GC and JIT compiler threads may use cores 5-7.
+- IRQ affinity: `irqbalance` disabled. All hardware interrupts directed to cores 0-3 via `/proc/irq/*/smp_affinity`.
+
+**NUMA pinning:**
+- `numactl --cpunodebind=0 --membind=0` — Bind the matching engine process to NUMA node 0. Eliminates cross-socket memory access latency on the BM.Optimized3.36 (Intel Xeon 6354, single-socket — but NUMA pinning is defensive for future multi-socket shapes).
+
+**Turbo Boost:**
+- **Disabled for benchmarks.** Turbo Boost introduces frequency variation that makes latency measurements non-deterministic. Set via `cpupower frequency-set -g performance` + `echo 1 > /sys/devices/system/cpu/intel_pstate/no_turbo`.
+- **Documented in results.** If turbo is enabled for a specific run (e.g., to show best-case numbers), this must be stated explicitly.
+
+**Kernel tuning:**
+- Transparent Huge Pages (THP): **disabled** (`echo never > /sys/kernel/mm/transparent_hugepage/enabled`). THP compaction pauses are a known source of latency spikes. Explicit huge pages are configured for Aeron shared memory via `vm.hugetlb_shm_group`.
+- Scheduler: `kernel.sched_min_granularity_ns=10000000` — reduce preemption frequency on non-isolated cores.
+- `kernel.timer_migration=0` — prevent timer interrupts from migrating to isolated cores.
+- `kernel.watchdog=0` — disable NMI watchdog on isolated cores (prevents periodic latency spikes).
+
+### 11. Environment Specification
+
+Every benchmark report must include the full environment specification. Results without environment context are not comparable.
+
+| Parameter | Value |
+|-----------|-------|
+| **OCI Shape** | BM.Optimized3.36 |
+| **CPU** | Intel Xeon Gold 6354 (Ice Lake), 36 cores, 3.0 GHz base, Turbo disabled |
+| **RAM** | 512 GB DDR4-3200 |
+| **NVMe** | 3.84 TB local (used for Aeron Archive only) |
+| **Network** | 100 Gbps (RDMA/RoCE v2 when cluster configured) |
+| **OS** | Oracle Linux 8.x (UEK kernel) |
+| **Kernel** | UEK 7 (5.15.x) with `isolcpus`, THP disabled, watchdog disabled |
+| **JVM** | OpenJDK 21+ (Oracle GraalVM or Temurin) |
+| **JVM flags (benchmark)** | `-XX:+UseEpsilonGC -Xms4g -Xmx4g -XX:+AlwaysPreTouch -XX:-TieredCompilation -XX:+UseTransparentHugePages` (note: JVM huge pages via `-XX:+UseTransparentHugePages` is separate from kernel THP; this uses explicit `madvise` calls) |
+| **JVM flags (demo)** | `-XX:+UseZGC -Xms4g -Xmx4g -XX:+AlwaysPreTouch` |
+| **GC** | **Epsilon GC** for benchmark runs (zero GC pauses, proves the hot path is zero-allocation). **ZGC** for demo/production runs (sub-1ms pauses, handles non-hot-path allocations). Both configurations are reported separately. |
+| **Aeron** | Embedded media driver, IPC channel, 2 MB term buffer, pre-touched shared memory |
+| **SBE** | Schema version from `exchange-schema.xml`, generated codecs |
+
+**JVM flag rationale:**
+- `UseEpsilonGC`: Eliminates GC as a variable. If the benchmark runs to completion under Epsilon without `OutOfMemoryError`, it proves the hot path is zero-allocation.
+- `AlwaysPreTouch`: Pre-faults all heap pages at startup. Eliminates page fault latency during measurement.
+- `-XX:-TieredCompilation`: Forces C2 compilation directly, avoiding C1-to-C2 deoptimization during measurement. Requires longer warmup but produces more stable steady-state performance.
+
+### 12. Competitive Methodology
+
+The dashboard's competitive benchmark overlay compares OCI latency numbers against AWS and Azure. This section defines how comparison numbers are sourced and disclosed.
+
+**Sourcing rules:**
+- OCI numbers are **measured first-party** using this benchmark harness on the specified BM.Optimized3.36 shape.
+- AWS and Azure numbers are **sourced from published benchmarks** — not from our own testing on those platforms. Sources include:
+  - AWS re:Invent whitepapers and blog posts on exchange architecture
+  - Aeron.io published benchmarks on AWS EC2 instances
+  - STAC benchmark reports (where available)
+  - Vendor-published reference architectures (e.g., CME on GCP, Bullish on Google Cloud)
+  - Peer-reviewed academic papers on cloud exchange performance
+- **We do not run benchmarks on AWS or Azure.** Any first-party cross-cloud benchmark requires identical methodology, identical workloads, and equivalent hardware selection — a significant effort that would be challenged on methodology grounds. Published third-party numbers are more credible for a sales context.
+
+**Disclosure requirements (mandatory on all materials):**
+- "OCI numbers measured on BM.Optimized3.36 using [this methodology]. AWS/Azure numbers sourced from [specific publication, date, hardware]."
+- Hardware specification of the comparison instance (e.g., "AWS c5.metal, 96 vCPU, 3.6 GHz").
+- Any differences in methodology between our benchmark and the source benchmark must be noted.
+- "Not an apples-to-apples comparison" disclaimer if methodology differs materially.
+- Oracle Legal review required before any customer-facing distribution.
+
+**Dashboard presentation:**
+- OCI bar is solid (first-party data). AWS/Azure bars are hatched or outlined (third-party data).
+- Hovering over a comparison bar shows the source citation and hardware spec.
+- A footnote on the competitive panel reads: "Comparison data from published benchmarks. See methodology for details."
+
+**What we will NOT do:**
+- Claim AWS/Azure numbers are "our testing" when they are published benchmarks.
+- Cherry-pick the worst published number for a competitor.
+- Compare against outdated hardware generations (must use current-gen instances).
+- Present the comparison without methodology disclosure.
+
 ## Open Questions
 
 1. **BM.Standard.E6.256 RDMA support.** The new E6 Turin shapes have 200 Gbps networking and 4.1 GHz boost — potentially better than BM.Optimized3.36 for both matching engine and cluster networking. Verify Cluster Network/RDMA support during the networking spike.

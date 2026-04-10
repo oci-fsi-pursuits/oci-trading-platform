@@ -8,6 +8,7 @@ import org.eclipse.jetty.server.ServerConnector;
 import org.eclipse.jetty.websocket.server.WebSocketUpgradeHandler;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * WS Bridge main: connects Aeron subscriptions to a WebSocket server.
@@ -69,7 +70,7 @@ public final class WsBridgeMain {
                     fragments += mdSub.poll(decoder, 100);
                     fragments += execSub.poll(decoder, 100);
                     if (fragments == 0) {
-                        Thread.onSpinWait();
+                        LockSupport.parkNanos(1_000);
                     }
                 }
         } finally {

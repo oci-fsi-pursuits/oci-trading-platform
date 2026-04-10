@@ -59,9 +59,9 @@ output "ansible_inventory" {
     dashboard = {
       hosts = [module.dashboard.public_ip]
       vars = {
-        private_ip       = module.dashboard.private_ip
-        ansible_user     = "opc"
-        exchange_ip      = module.exchange.private_ip
+        private_ip   = module.dashboard.private_ip
+        ansible_user = "opc"
+        exchange_ip  = module.exchange.private_ip
       }
     }
   })

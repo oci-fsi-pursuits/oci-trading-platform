@@ -8,7 +8,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-ENV="${1:?Usage: $0 <environment> (single-node|cluster-rdma|cluster-cross-region)}"
+ENV="${1:?Usage: $0 <environment> (single-node|cluster-rdma|cluster-cross-region|benchmark)}"
 TFVARS_FILE="$PROJECT_ROOT/infra/envs/$ENV/terraform.tfvars"
 
 # Extract a value from terraform.tfvars (handles quotes and spaces around =)
@@ -133,6 +133,6 @@ echo "=========================================="
 echo "  Deployment complete!"
 echo "=========================================="
 echo ""
-echo "  Dashboard: http://\$(terraform -chdir=infra output -raw dashboard_public_ip)"
-echo "  Exchange:   \$(terraform -chdir=infra output -raw exchange_public_ip)"
+echo "  Dashboard: http://$(terraform -chdir=infra output -raw dashboard_public_ip)"
+echo "  Exchange:  $(terraform -chdir=infra output -raw exchange_public_ip)"
 echo ""

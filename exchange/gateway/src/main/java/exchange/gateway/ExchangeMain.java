@@ -8,6 +8,7 @@ import io.aeron.Subscription;
 import io.aeron.driver.MediaDriver;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Main entry point for the exchange process. Starts:
@@ -92,7 +93,7 @@ public final class ExchangeMain {
                         fragments += orderSubUdp.poll(dispatcher, 100);
                     }
                     if (fragments == 0) {
-                        Thread.onSpinWait();
+                        LockSupport.parkNanos(1_000);
                     }
                 }
 

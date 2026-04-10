@@ -95,8 +95,8 @@ resource "oci_core_security_list" "exchange" {
 
   # SSH
   ingress_security_rules {
-    source   = "0.0.0.0/0"
-    protocol = "6"
+    source    = "0.0.0.0/0"
+    protocol  = "6"
     stateless = false
     tcp_options {
       min = 22
@@ -106,22 +106,22 @@ resource "oci_core_security_list" "exchange" {
 
   # Aeron UDP — intra-subnet for media driver transport
   ingress_security_rules {
-    source   = var.exchange_subnet_cidr
-    protocol = "17"
+    source    = var.exchange_subnet_cidr
+    protocol  = "17"
     stateless = false
   }
 
   # Aeron UDP — from dashboard subnet (ws-bridge connecting to exchange)
   ingress_security_rules {
-    source   = var.dashboard_subnet_cidr
-    protocol = "17"
+    source    = var.dashboard_subnet_cidr
+    protocol  = "17"
     stateless = false
   }
 
   # WebSocket bridge (8080) — from dashboard subnet
   ingress_security_rules {
-    source   = var.dashboard_subnet_cidr
-    protocol = "6"
+    source    = var.dashboard_subnet_cidr
+    protocol  = "6"
     stateless = false
     tcp_options {
       min = 8080
@@ -131,8 +131,8 @@ resource "oci_core_security_list" "exchange" {
 
   # ICMP from VCN
   ingress_security_rules {
-    source   = var.vcn_cidr
-    protocol = "1"
+    source    = var.vcn_cidr
+    protocol  = "1"
     stateless = false
   }
 }
@@ -193,8 +193,8 @@ resource "oci_core_security_list" "dashboard" {
 
   # SSH
   ingress_security_rules {
-    source   = "0.0.0.0/0"
-    protocol = "6"
+    source    = "0.0.0.0/0"
+    protocol  = "6"
     stateless = false
     tcp_options {
       min = 22
@@ -204,8 +204,8 @@ resource "oci_core_security_list" "dashboard" {
 
   # HTTP — dashboard web UI
   ingress_security_rules {
-    source   = "0.0.0.0/0"
-    protocol = "6"
+    source    = "0.0.0.0/0"
+    protocol  = "6"
     stateless = false
     tcp_options {
       min = 80
@@ -215,8 +215,8 @@ resource "oci_core_security_list" "dashboard" {
 
   # HTTPS — dashboard web UI
   ingress_security_rules {
-    source   = "0.0.0.0/0"
-    protocol = "6"
+    source    = "0.0.0.0/0"
+    protocol  = "6"
     stateless = false
     tcp_options {
       min = 443
@@ -226,8 +226,8 @@ resource "oci_core_security_list" "dashboard" {
 
   # WebSocket bridge (8080) — from VCN only (nginx proxies locally)
   ingress_security_rules {
-    source   = var.vcn_cidr
-    protocol = "6"
+    source    = var.vcn_cidr
+    protocol  = "6"
     stateless = false
     tcp_options {
       min = 8080
@@ -237,8 +237,8 @@ resource "oci_core_security_list" "dashboard" {
 
   # ICMP from VCN
   ingress_security_rules {
-    source   = var.vcn_cidr
-    protocol = "1"
+    source    = var.vcn_cidr
+    protocol  = "1"
     stateless = false
   }
 }

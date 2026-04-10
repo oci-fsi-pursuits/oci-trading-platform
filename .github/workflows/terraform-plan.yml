@@ -17,11 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        env: [single-node]
+        env: [single-node, benchmark]
     env:
       TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
       TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
-      TF_VAR_region: us-phoenix-1
       TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
@@ -35,6 +34,13 @@ jobs:
         with:
           terraform_version: 1.14.8
 
+      - name: Resolve region from tfvars
+        id: env-config
+        run: |
+          REGION=$(grep -E '^region\s*=' "infra/envs/${{ matrix.env }}/terraform.tfvars" \
+            | sed 's/^[^=]*=\s*//' | tr -d '"' | xargs)
+          echo "region=${REGION:-us-phoenix-1}" >> "$GITHUB_OUTPUT"
+
       - name: Configure OCI provider auth
         run: |
           mkdir -p ~/.oci
@@ -46,12 +52,14 @@ jobs:
           tenancy=${{ secrets.OCI_TENANCY_OCID }}
           fingerprint=${{ secrets.OCI_FINGERPRINT }}
           key_file=$HOME/.oci/oci_api_key.pem
-          region=us-phoenix-1
+          region=${{ steps.env-config.outputs.region }}
           EOF
 
       - name: Terraform Init
         working-directory: infra
         run: terraform init -backend-config="envs/${{ matrix.env }}/backend.hcl" -input=false
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
 
       - name: Terraform Plan
         id: plan
@@ -61,6 +69,8 @@ jobs:
             -no-color -input=false -detailed-exitcode -out=plan.tfplan 2>&1 | tee plan.txt
           echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
         continue-on-error: true
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
 
       - name: Post plan to PR
         uses: actions/github-script@v7
