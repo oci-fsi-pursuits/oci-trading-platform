@@ -12,7 +12,7 @@ WorkingDirectory=/opt/exchange
 ExecStart=/opt/java/bin/java \
     -Xms512m -Xmx512m \
     -XX:+UseZGC \
-    -Daeron.dir=/dev/shm/machu-picchu-aeron \
+    -Dexchange.aeron.dir=/dev/shm/machu-picchu-aeron \
     -cp "/opt/exchange/lib/*" \
     exchange.feed.SyntheticFeedMain \
     --rate {{ synthetic_feed_rate | default('50') }} \
