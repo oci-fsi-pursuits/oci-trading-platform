@@ -1,0 +1,27 @@
+name: "Demo: Start Environment"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        default: 'single-node'
+        type: choice
+        options:
+          - single-node
+          - cluster-rdma
+          - cluster-cross-region
+          - benchmark
+
+concurrency:
+  group: demo-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  start:
+    name: "Start demo (${{ inputs.environment }})"
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: ${{ inputs.environment }}
+    secrets: inherit

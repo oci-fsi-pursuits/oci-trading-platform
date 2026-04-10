@@ -23,13 +23,20 @@ on:
           - cluster-cross-region
           - benchmark
 
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target environment'
+        required: true
+        type: string
+
 permissions:
   contents: read
   pull-requests: write
   issues: write
 
 env:
-  ENVIRONMENT: ${{ github.event.inputs.environment || 'single-node' }}
+  ENVIRONMENT: ${{ inputs.environment || github.event.inputs.environment || 'single-node' }}
   TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
   TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
   TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
@@ -40,7 +47,7 @@ env:
 
 jobs:
   deploy:
-    name: Deploy to ${{ github.event.inputs.environment || 'single-node' }}
+    name: Deploy to ${{ inputs.environment || github.event.inputs.environment || 'single-node' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

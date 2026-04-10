@@ -1,0 +1,116 @@
+name: "Demo: Stop Environment"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment to destroy'
+        required: true
+        type: choice
+        options:
+          - single-node
+          - cluster-rdma
+          - cluster-cross-region
+          - benchmark
+      confirm:
+        description: 'Type the environment name to confirm destruction'
+        required: true
+        type: string
+
+concurrency:
+  group: demo-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ENVIRONMENT: ${{ inputs.environment }}
+  TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+  TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+  TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_KEY }}
+  AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+  AWS_RESPONSE_CHECKSUM_VALIDATION: WHEN_REQUIRED
+
+jobs:
+  stop:
+    name: "Destroy ${{ inputs.environment }}"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate confirmation
+        run: |
+          if [ "${{ inputs.confirm }}" != "${{ inputs.environment }}" ]; then
+            echo "::error::Confirmation mismatch. You typed '${{ inputs.confirm }}' but selected '${{ inputs.environment }}'. Aborting."
+            exit 1
+          fi
+          echo "Confirmation matched. Proceeding with destroy of '${{ inputs.environment }}'."
+
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.8
+          terraform_wrapper: false
+
+      - name: Resolve region from tfvars
+        id: env-config
+        run: |
+          REGION=$(grep -E '^region\s*=' "infra/envs/$ENVIRONMENT/terraform.tfvars" \
+            | sed 's/^[^=]*=\s*//' | tr -d '"' | xargs)
+          echo "region=${REGION:-us-phoenix-1}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure OCI provider auth
+        run: |
+          mkdir -p ~/.oci
+          echo "${{ secrets.OCI_PRIVATE_KEY }}" > ~/.oci/oci_api_key.pem
+          chmod 600 ~/.oci/oci_api_key.pem
+          cat > ~/.oci/config << EOF
+          [DEFAULT]
+          user=${{ secrets.OCI_USER_OCID }}
+          tenancy=${{ secrets.OCI_TENANCY_OCID }}
+          fingerprint=${{ secrets.OCI_FINGERPRINT }}
+          key_file=$HOME/.oci/oci_api_key.pem
+          region=${{ steps.env-config.outputs.region }}
+          EOF
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
+
+      - name: Terraform Init
+        working-directory: infra
+        run: terraform init -backend-config="envs/$ENVIRONMENT/backend.hcl" -input=false
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
+
+      - name: Terraform Destroy
+        working-directory: infra
+        run: |
+          terraform destroy \
+            -var-file="envs/$ENVIRONMENT/terraform.tfvars" \
+            -auto-approve -input=false
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
+
+      - name: Post teardown summary
+        if: always()
+        run: |
+          STATUS="${{ job.status }}"
+          if [ "$STATUS" = "success" ]; then
+            ICON="white_check_mark"
+            MSG="Environment \`$ENVIRONMENT\` has been destroyed successfully."
+          else
+            ICON="x"
+            MSG="Failed to destroy environment \`$ENVIRONMENT\`. Check the workflow run for details."
+          fi
+          {
+            echo "### :${ICON}: Demo teardown ${STATUS} — \`${ENVIRONMENT}\`"
+            echo ""
+            echo "${MSG}"
+            echo ""
+            echo "| Detail | Value |"
+            echo "|--------|-------|"
+            echo "| Environment | \`${ENVIRONMENT}\` |"
+            echo "| Triggered by | \`${{ github.actor }}\` |"
+            echo "| Time | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
+          } >> "$GITHUB_STEP_SUMMARY"
