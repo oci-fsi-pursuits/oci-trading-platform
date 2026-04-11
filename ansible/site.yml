@@ -22,6 +22,7 @@
 - name: Deploy load generator
   hosts: loadgen
   become: true
+  ignore_unreachable: true
   vars:
     loadgen_jar_path: "{{ playbook_dir }}/../exchange/load-generator/build/libs/"
   roles:
