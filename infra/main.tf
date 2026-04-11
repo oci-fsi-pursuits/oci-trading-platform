@@ -15,7 +15,7 @@ data "oci_core_images" "oracle_linux" {
 
 locals {
   ad_name  = data.oci_identity_availability_domains.ads.availability_domains[0].name
-  image_id = data.oci_core_images.oracle_linux.images[0].id
+  image_id = var.image_id != null ? var.image_id : data.oci_core_images.oracle_linux.images[0].id
 
   tags = {
     Project     = "machu-picchu"

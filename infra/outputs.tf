@@ -38,6 +38,11 @@ output "dashboard_url" {
   value       = "http://${module.dashboard.public_ip}"
 }
 
+output "image_id" {
+  description = "Resolved OS image OCID — pin this in terraform.tfvars to prevent drift"
+  value       = local.image_id
+}
+
 # Ansible inventory helper
 output "ansible_inventory" {
   description = "JSON inventory for Ansible dynamic inventory"

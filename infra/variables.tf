@@ -51,6 +51,12 @@ variable "dashboard_subnet_cidr" {
   default     = "10.0.2.0/24"
 }
 
+variable "image_id" {
+  description = "Explicit OCID of the OS image. When set, the data source lookup is skipped. Pin this after first deploy to prevent image drift."
+  type        = string
+  default     = null
+}
+
 variable "exchange_shape" {
   description = "Shape for matching engine"
   type        = string
