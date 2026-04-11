@@ -9,6 +9,7 @@ User=exchange
 Group=exchange
 WorkingDirectory=/opt/exchange
 
+ExecStartPre=/bin/sleep 10
 ExecStart=/opt/java/bin/java \
     -Xms512m -Xmx512m \
     -XX:+UseZGC \
