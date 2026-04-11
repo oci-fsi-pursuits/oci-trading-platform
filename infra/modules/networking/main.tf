@@ -129,6 +129,17 @@ resource "oci_core_security_list" "exchange" {
     }
   }
 
+  # MCP server (3000) — from LB subnet for health checks and proxied requests
+  ingress_security_rules {
+    source    = var.vcn_cidr
+    protocol  = "6"
+    stateless = false
+    tcp_options {
+      min = 3000
+      max = 3000
+    }
+  }
+
   # ICMP from VCN
   ingress_security_rules {
     source    = var.vcn_cidr

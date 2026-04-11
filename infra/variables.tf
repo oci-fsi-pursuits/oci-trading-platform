@@ -111,3 +111,15 @@ variable "deploy_loadgen" {
   default     = true
 }
 
+variable "deploy_mcp_lb" {
+  description = "Whether to deploy the MCP load balancer for HTTPS agent access"
+  type        = bool
+  default     = false
+}
+
+variable "mcp_certificate_id" {
+  description = "OCID of the OCI certificate for MCP HTTPS. Leave empty to use HTTP-only LB."
+  type        = string
+  default     = ""
+}
+

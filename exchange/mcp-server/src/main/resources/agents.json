@@ -1,0 +1,15 @@
+{
+  "defaultBalance": 1000000.00,
+  "agents": [
+    { "token": "demo-agent-01", "name": "Claude-1" },
+    { "token": "demo-agent-02", "name": "Claude-2" },
+    { "token": "demo-agent-03", "name": "Claude-3" },
+    { "token": "demo-agent-04", "name": "Agent-4" },
+    { "token": "demo-agent-05", "name": "Agent-5" },
+    { "token": "demo-agent-06", "name": "Agent-6" },
+    { "token": "demo-agent-07", "name": "Agent-7" },
+    { "token": "demo-agent-08", "name": "Agent-8" },
+    { "token": "demo-agent-09", "name": "Agent-9" },
+    { "token": "demo-agent-10", "name": "Agent-10" }
+  ]
+}
