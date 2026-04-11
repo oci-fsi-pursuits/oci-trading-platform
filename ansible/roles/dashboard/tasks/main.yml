@@ -6,6 +6,10 @@
     name: nginx
     state: present
 
+- name: Allow nginx to proxy to upstream (SELinux)
+  ansible.builtin.command: setsebool -P httpd_can_network_connect 1
+  changed_when: true
+
 - name: Create dashboard web root
   ansible.builtin.file:
     path: /opt/exchange/dashboard
