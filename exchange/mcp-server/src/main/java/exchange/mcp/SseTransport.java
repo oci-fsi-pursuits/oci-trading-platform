@@ -16,13 +16,19 @@ import java.io.PrintWriter;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * MCP SSE transport. Agents connect via HTTP:
+ * MCP SSE transport (DEPRECATED — use {@link StreamableHttpTransport} instead).
+ *
+ * Agents connect via HTTP:
  *   GET  /sse      — SSE stream for server→client messages
  *   POST /message  — client→server JSON-RPC requests
  *
  * When an API key is configured, both endpoints require
  * an {@code Authorization: Bearer <key>} header.
+ *
+ * @deprecated SSE transport is deprecated per MCP spec (sunset June 2026).
+ *             Use {@code --http} flag with StreamableHttpTransport for new deployments.
  */
+@Deprecated
 public final class SseTransport implements McpTransport {
 
     private static final System.Logger LOG = System.getLogger(SseTransport.class.getName());
