@@ -83,6 +83,15 @@
     - reload systemd
     - restart synthetic-feed
 
+- name: Deploy MCP server systemd service
+  ansible.builtin.template:
+    src: mcp-server.service.j2
+    dest: /etc/systemd/system/mcp-server.service
+    mode: "0644"
+  notify:
+    - reload systemd
+    - restart mcp-server
+
 - name: Enable and start exchange service
   ansible.builtin.systemd:
     name: exchange
@@ -98,5 +107,11 @@
 - name: Enable and start synthetic feed service
   ansible.builtin.systemd:
     name: synthetic-feed
+    state: started
+    enabled: true
+
+- name: Enable and start MCP server service
+  ansible.builtin.systemd:
+    name: mcp-server
     state: started
     enabled: true
