@@ -105,11 +105,14 @@ jobs:
       - name: Validate state has resources
         working-directory: infra
         run: |
-          RESOURCE_COUNT=$(terraform state list 2>/dev/null | wc -l | tr -d ' ')
+          echo "=== Attempting to read terraform state ==="
+          terraform state list > /tmp/state-list.txt 2>&1 || true
+          cat /tmp/state-list.txt
+          RESOURCE_COUNT=$(grep -c '^[a-z]' /tmp/state-list.txt 2>/dev/null || echo "0")
+          echo ""
           echo "Resources in state: $RESOURCE_COUNT"
-          terraform state list 2>/dev/null || true
           if [ "$RESOURCE_COUNT" -eq 0 ]; then
-            echo "::error::Terraform state is empty — nothing to destroy. This usually means the workflow is running against the wrong state backend (e.g. on a fork instead of the upstream repo where the infrastructure was deployed)."
+            echo "::error::Terraform state is empty or unreadable — nothing to destroy. Check S3 backend credentials and bucket access."
             exit 1
           fi
         env:
