@@ -255,6 +255,28 @@ jobs:
       - name: Wait for services
         run: sleep 30
 
+      - name: Service diagnostics
+        if: always()
+        run: |
+          EXCHANGE_IP="${{ steps.ips.outputs.exchange_ip }}"
+          echo "=== Exchange service status ==="
+          ssh opc@"$EXCHANGE_IP" "sudo systemctl status exchange --no-pager -l" || true
+          echo ""
+          echo "=== WS bridge service status ==="
+          ssh opc@"$EXCHANGE_IP" "sudo systemctl status ws-bridge --no-pager -l" || true
+          echo ""
+          echo "=== Exchange logs (last 30 lines) ==="
+          ssh opc@"$EXCHANGE_IP" "sudo tail -30 /var/log/exchange/exchange.log" || true
+          echo ""
+          echo "=== WS bridge logs (last 30 lines) ==="
+          ssh opc@"$EXCHANGE_IP" "sudo tail -30 /var/log/exchange/ws-bridge.log" || true
+          echo ""
+          echo "=== Port 8080 listeners ==="
+          ssh opc@"$EXCHANGE_IP" "sudo ss -tlnp | grep 8080" || true
+          echo ""
+          echo "=== JARs in /opt/exchange/lib ==="
+          ssh opc@"$EXCHANGE_IP" "ls /opt/exchange/lib/ | head -30" || true
+
       - name: Smoke test
         run: |
           ./scripts/smoke-test.sh \
