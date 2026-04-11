@@ -120,7 +120,7 @@ variable "deploy_loadgen" {
 variable "deploy_mcp_lb" {
   description = "Whether to deploy the MCP load balancer for HTTPS agent access"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "mcp_certificate_id" {
