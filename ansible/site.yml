@@ -2,10 +2,18 @@
 # Machu Picchu — Full deployment playbook
 # Usage: ansible-playbook -i inventory/terraform-inventory.py site.yml
 
-- name: Base OS tuning (all hosts)
-  hosts: all
+- name: Base OS tuning (critical hosts)
+  hosts: exchange:dashboard
+  become: true
+  roles:
+    - base
+    - java
+
+- name: Base OS tuning (load generator)
+  hosts: loadgen
   become: true
   ignore_unreachable: true
+  ignore_errors: true
   roles:
     - base
     - java
