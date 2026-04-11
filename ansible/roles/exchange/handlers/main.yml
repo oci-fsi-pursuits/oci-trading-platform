@@ -17,3 +17,8 @@
   ansible.builtin.systemd:
     name: synthetic-feed
     state: restarted
+
+- name: restart mcp-server
+  ansible.builtin.systemd:
+    name: mcp-server
+    state: restarted

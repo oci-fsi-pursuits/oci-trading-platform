@@ -1,0 +1,28 @@
+[Unit]
+Description=Machu Picchu MCP Server (Streamable HTTP)
+After=exchange.service
+Requires=exchange.service
+
+[Service]
+Type=simple
+User=exchange
+Group=exchange
+WorkingDirectory=/opt/exchange
+
+ExecStart=/opt/java/bin/java \
+    -Xms512m -Xmx512m \
+    -XX:+UseZGC \
+    -Dexchange.aeron.dir=/dev/shm/machu-picchu-aeron \
+    -cp "/opt/exchange/lib/*" \
+    exchange.mcp.McpServerMain \
+    --http 3000
+
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+StandardOutput=append:/var/log/exchange/mcp-server.log
+StandardError=append:/var/log/exchange/mcp-server.log
+
+[Install]
+WantedBy=multi-user.target
