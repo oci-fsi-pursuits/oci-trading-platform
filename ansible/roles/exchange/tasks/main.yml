@@ -83,6 +83,16 @@
     - reload systemd
     - restart synthetic-feed
 
+- name: Copy MCP server JARs
+  ansible.builtin.copy:
+    src: "{{ mcp_jar_path }}"
+    dest: /opt/exchange/lib/
+    owner: exchange
+    group: exchange
+    mode: "0644"
+  when: mcp_jar_path is defined
+  notify: restart mcp-server
+
 - name: Deploy MCP server systemd service
   ansible.builtin.template:
     src: mcp-server.service.j2
