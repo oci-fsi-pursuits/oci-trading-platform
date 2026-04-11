@@ -102,24 +102,6 @@ jobs:
         env:
           TF_VAR_region: ${{ steps.env-config.outputs.region }}
 
-      - name: Debug S3 state backend
-        run: |
-          S3_ENDPOINT="https://oraclejamescalise.compat.objectstorage.us-phoenix-1.oraclecloud.com"
-          BUCKET="machu-picchu-tfstate"
-          KEY="${ENVIRONMENT}/terraform.tfstate"
-          echo "=== Listing state files in bucket ==="
-          aws s3 ls "s3://${BUCKET}/" --endpoint-url "${S3_ENDPOINT}" --recursive 2>&1 || echo "FAILED to list bucket"
-          echo ""
-          echo "=== Checking state file: ${KEY} ==="
-          aws s3 ls "s3://${BUCKET}/${KEY}" --endpoint-url "${S3_ENDPOINT}" 2>&1 || echo "State file NOT FOUND"
-          echo ""
-          echo "=== Downloading state to check contents ==="
-          aws s3 cp "s3://${BUCKET}/${KEY}" /tmp/remote-state.json --endpoint-url "${S3_ENDPOINT}" 2>&1 || echo "FAILED to download state"
-          if [ -f /tmp/remote-state.json ]; then
-            echo "State file size: $(wc -c < /tmp/remote-state.json) bytes"
-            echo "Resource count in file: $(python3 -c "import json; d=json.load(open('/tmp/remote-state.json')); print(len(d.get('resources',[])))" 2>/dev/null || echo 'parse error')"
-          fi
-
       - name: Validate state has resources
         working-directory: infra
         run: |
