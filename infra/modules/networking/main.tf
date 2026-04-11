@@ -140,6 +140,28 @@ resource "oci_core_security_list" "exchange" {
     }
   }
 
+  # MCP Load Balancer HTTP (80) — public ingress for LB
+  ingress_security_rules {
+    source    = "0.0.0.0/0"
+    protocol  = "6"
+    stateless = false
+    tcp_options {
+      min = 80
+      max = 80
+    }
+  }
+
+  # MCP Load Balancer HTTPS (443) — public ingress for LB
+  ingress_security_rules {
+    source    = "0.0.0.0/0"
+    protocol  = "6"
+    stateless = false
+    tcp_options {
+      min = 443
+      max = 443
+    }
+  }
+
   # ICMP from VCN
   ingress_security_rules {
     source    = var.vcn_cidr

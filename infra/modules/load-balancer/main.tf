@@ -67,6 +67,7 @@ resource "oci_load_balancer_listener" "http" {
   default_backend_set_name = oci_load_balancer_backend_set.mcp.name
   port                     = 80
   protocol                 = "HTTP"
+  rule_set_names           = var.certificate_id != "" ? [oci_load_balancer_rule_set.redirect_to_https[0].name] : []
 }
 
 # When a certificate is provided, redirect HTTP to HTTPS
