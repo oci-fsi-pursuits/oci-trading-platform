@@ -277,8 +277,17 @@ jobs:
           echo "=== WS bridge logs (last 30 lines) ==="
           ssh opc@"$EXCHANGE_IP" "sudo tail -30 /var/log/exchange/ws-bridge.log" || true
           echo ""
-          echo "=== Port 8080 listeners ==="
-          ssh opc@"$EXCHANGE_IP" "sudo ss -tlnp | grep 8080" || true
+          echo "=== MCP server service status ==="
+          ssh opc@"$EXCHANGE_IP" "sudo systemctl status mcp-server --no-pager -l" || true
+          echo ""
+          echo "=== MCP server logs (last 30 lines) ==="
+          ssh opc@"$EXCHANGE_IP" "sudo tail -30 /var/log/exchange/mcp-server.log" || true
+          echo ""
+          echo "=== Port 3000 + 8080 listeners ==="
+          ssh opc@"$EXCHANGE_IP" "sudo ss -tlnp | grep -E '3000|8080'" || true
+          echo ""
+          echo "=== MCP health check ==="
+          ssh opc@"$EXCHANGE_IP" "curl -s --connect-timeout 5 http://localhost:3000/health" || echo "FAILED"
           echo ""
           echo "=== JARs in /opt/exchange/lib ==="
           ssh opc@"$EXCHANGE_IP" "ls /opt/exchange/lib/ | head -30" || true
