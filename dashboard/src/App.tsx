@@ -3,10 +3,9 @@ import { useExchangeSocket } from './hooks/useExchangeSocket';
 import { TopBar } from './components/TopBar';
 import { BottomBar } from './components/BottomBar';
 import { OrderBookPanel } from './components/OrderBookPanel';
-import { LatencyPanel } from './components/LatencyPanel';
+import { LatencyTheaterPanel } from './components/LatencyTheaterPanel';
 import { TopologyPanel } from './components/TopologyPanel';
 import { TradeTape } from './components/TradeTape';
-import { BenchmarkPanel } from './components/BenchmarkPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { StatusPage } from './components/StatusPage';
 
@@ -25,7 +24,15 @@ function useHash(): string {
 function App() {
   const hash = useHash();
   const [symbol, setSymbol] = useState('BTC_USD');
-  const { connected, marketData, trades, latency, messageCount } = useExchangeSocket(WS_URL);
+  const {
+    connected,
+    marketData,
+    trades,
+    matchingLatency,
+    e2eLatency,
+    messageCount,
+    latestTimestamps,
+  } = useExchangeSocket(WS_URL);
 
   if (hash === '#/status') {
     return (
@@ -33,7 +40,7 @@ function App() {
         connected={connected}
         marketData={marketData}
         trades={trades}
-        latency={latency}
+        latency={matchingLatency}
       />
     );
   }
@@ -51,18 +58,21 @@ function App() {
       />
 
       <main className="flex-1 p-4 grid grid-cols-3 grid-rows-2 gap-4 min-h-0">
-        {/* Top row */}
+        {/* Top row: Latency Theater (2 cols) + Order Book (1 col) */}
+        <LatencyTheaterPanel
+          matchingLatency={matchingLatency}
+          e2eLatency={e2eLatency}
+          latestTimestamps={latestTimestamps}
+        />
         <OrderBookPanel data={currentMarketData} />
-        <LatencyPanel latency={latency} />
-        <TopologyPanel connected={connected} />
 
-        {/* Bottom row */}
+        {/* Bottom row: Trade Tape + Topology + Agent */}
         <TradeTape trades={symbolTrades} />
-        <BenchmarkPanel latency={latency} />
+        <TopologyPanel connected={connected} />
         <AgentPanel />
       </main>
 
-      <BottomBar latency={latency} />
+      <BottomBar latency={matchingLatency} />
     </>
   );
 }

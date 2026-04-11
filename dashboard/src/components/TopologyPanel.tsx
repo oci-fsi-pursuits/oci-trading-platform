@@ -40,15 +40,6 @@ export function TopologyPanel({ connected }: TopologyPanelProps) {
         <div className="text-xs text-[var(--color-text-dim)]">
           Phase 1: Single-node mode
         </div>
-
-        {/* Kill Leader button placeholder (Phase 3) */}
-        <button
-          disabled
-          className="px-4 py-2 rounded border border-[var(--color-border)] text-xs text-[var(--color-text-dim)] cursor-not-allowed opacity-50"
-          aria-label="Kill Leader Node — available in Phase 3"
-        >
-          Kill Leader Node (Phase 3)
-        </button>
       </div>
     </Panel>
   );

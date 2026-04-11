@@ -155,7 +155,7 @@ public final class OrderBook {
                 listener.onFill(resting.orderId, aggressor.orderId, aggressor.agentId,
                         symbol, aggressor.side, fillPrice, fillQty,
                         resting.remaining, aggressor.remaining,
-                        aggressor.publishNs);
+                        aggressor.ingestNs, aggressor.publishNs);
 
                 if (resting.remaining == 0) {
                     level.removeOrder(resting);

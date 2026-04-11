@@ -23,12 +23,13 @@ public interface ExecutionListener {
      * @param fillQuantity    quantity filled
      * @param restingRemaining remaining on the resting order after this fill
      * @param aggressorRemaining remaining on the aggressor after this fill
+     * @param aggressorIngestNs  T1 timestamp from the aggressor order
      * @param aggressorPublishNs T2 timestamp from the aggressor order
      */
     void onFill(long restingOrderId, long aggressorOrderId, int agentId,
                 Symbol symbol, Side side, long fillPrice, long fillQuantity,
                 long restingRemaining, long aggressorRemaining,
-                long aggressorPublishNs);
+                long aggressorIngestNs, long aggressorPublishNs);
 
     /**
      * An order was placed on the book (no immediate match, or partial fill with remainder).

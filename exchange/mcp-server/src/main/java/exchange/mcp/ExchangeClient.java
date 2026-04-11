@@ -91,19 +91,13 @@ public final class ExchangeClient {
                     int hdrLen = headerDecoder.encodedLength();
 
                     if (templateId == ExecutionReportDecoder.TEMPLATE_ID) {
-                        execDecoder.wrap(buffer, offset + hdrLen,
-                                ExecutionReportDecoder.BLOCK_LENGTH,
-                                ExecutionReportDecoder.SCHEMA_VERSION);
+                        execDecoder.wrapAndApplyHeader(buffer, offset, headerDecoder);
                         protocol.onExecutionReport(execDecoder);
                     } else if (templateId == CancelAckDecoder.TEMPLATE_ID) {
-                        cancelAckDecoder.wrap(buffer, offset + hdrLen,
-                                CancelAckDecoder.BLOCK_LENGTH,
-                                CancelAckDecoder.SCHEMA_VERSION);
+                        cancelAckDecoder.wrapAndApplyHeader(buffer, offset, headerDecoder);
                         protocol.onCancelAck(cancelAckDecoder);
                     } else if (templateId == CancelRejectDecoder.TEMPLATE_ID) {
-                        cancelRejectDecoder.wrap(buffer, offset + hdrLen,
-                                CancelRejectDecoder.BLOCK_LENGTH,
-                                CancelRejectDecoder.SCHEMA_VERSION);
+                        cancelRejectDecoder.wrapAndApplyHeader(buffer, offset, headerDecoder);
                         protocol.onCancelReject(cancelRejectDecoder);
                     }
                 }, 100);
@@ -111,9 +105,7 @@ public final class ExchangeClient {
                 int mdWork = mdSub.poll((buffer, offset, length, header) -> {
                     headerDecoder.wrap(buffer, offset);
                     if (headerDecoder.templateId() == MarketDataSnapshotDecoder.TEMPLATE_ID) {
-                        mdDecoder.wrap(buffer, offset + headerDecoder.encodedLength(),
-                                MarketDataSnapshotDecoder.BLOCK_LENGTH,
-                                MarketDataSnapshotDecoder.SCHEMA_VERSION);
+                        mdDecoder.wrapAndApplyHeader(buffer, offset, headerDecoder);
                         protocol.onMarketData(mdDecoder);
                     }
                 }, 100);

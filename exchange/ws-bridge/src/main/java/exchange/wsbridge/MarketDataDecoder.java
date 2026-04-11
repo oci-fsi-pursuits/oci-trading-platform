@@ -82,9 +82,17 @@ public final class MarketDataDecoder implements FragmentHandler {
         appendDecimal(sb, execDecoder.lastFillQuantity());
         sb.append(",\"remainingQuantity\":");
         appendDecimal(sb, execDecoder.remainingQuantity());
-        sb.append(",\"matchLatencyNs\":").append(execDecoder.matchNs() - execDecoder.publishNs())
+        long matchLatencyNs = Math.max(0, execDecoder.matchNs() - execDecoder.publishNs());
+        long ingestNs = execDecoder.ingestNs();
+        sb.append(",\"matchLatencyNs\":").append(matchLatencyNs)
           .append(",\"egressNs\":").append(execDecoder.egressNs())
-          .append('}');
+          .append(",\"ingestNs\":").append(ingestNs)
+          .append(",\"publishNs\":").append(execDecoder.publishNs())
+          .append(",\"matchNs\":").append(execDecoder.matchNs());
+        if (ingestNs > 0) {
+            sb.append(",\"e2eLatencyNs\":").append(Math.max(0, execDecoder.egressNs() - ingestNs));
+        }
+        sb.append('}');
         jsonSink.accept(sb.toString());
     }
 

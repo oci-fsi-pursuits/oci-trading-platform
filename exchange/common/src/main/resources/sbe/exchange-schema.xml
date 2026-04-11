@@ -2,7 +2,7 @@
 <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
                    package="exchange.sbe"
                    id="1"
-                   version="1"
+                   version="2"
                    semanticVersion="1.0.0"
                    description="Machu Picchu Exchange SBE Schema"
                    byteOrder="littleEndian">
@@ -133,6 +133,7 @@
     <field name="publishNs"         id="14" type="timestampNs" description="T2: order publish timestamp"/>
     <field name="matchNs"           id="15" type="timestampNs" description="T3: match timestamp"/>
     <field name="egressNs"          id="16" type="timestampNs" description="T4: egress timestamp"/>
+    <field name="ingestNs"          id="17" type="timestampNs" description="T1: ingest timestamp"/>
   </sbe:message>
 
   <!-- id=4: Cancel acknowledged -->

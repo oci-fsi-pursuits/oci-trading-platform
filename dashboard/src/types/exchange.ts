@@ -25,6 +25,10 @@ export interface Execution {
   remainingQuantity: number;
   matchLatencyNs: number;
   egressNs: number;
+  ingestNs: number;
+  publishNs: number;
+  matchNs: number;
+  e2eLatencyNs?: number;
 }
 
 export interface Heartbeat {
@@ -41,6 +45,5 @@ export interface LatencyStats {
   p50: number;
   p99: number;
   p999: number;
-  max: number;
   samples: number[];
 }

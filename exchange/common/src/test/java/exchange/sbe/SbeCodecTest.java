@@ -78,7 +78,8 @@ class SbeCodecTest {
                .rejectReason(RejectReason.NONE)
                .publishNs(1_000_000L)
                .matchNs(1_000_200L)
-               .egressNs(1_000_400L);
+               .egressNs(1_000_400L)
+               .ingestNs(999_800L);
 
         MessageHeaderDecoder headerDecoder = new MessageHeaderDecoder();
         ExecutionReportDecoder decoder = new ExecutionReportDecoder();
@@ -88,8 +89,11 @@ class SbeCodecTest {
         assertEquals(OrderStatus.PARTIALLY_FILLED, decoder.status());
         assertEquals(RejectReason.NONE, decoder.rejectReason());
         assertEquals(1_000_200L, decoder.matchNs());
-        // Latency: matchNs - publishNs = 200ns
+        // Matching latency: matchNs - publishNs = 200ns
         assertEquals(200L, decoder.matchNs() - decoder.publishNs());
+        // E2E latency: egressNs - ingestNs = 600ns
+        assertEquals(999_800L, decoder.ingestNs());
+        assertEquals(600L, decoder.egressNs() - decoder.ingestNs());
     }
 
     @Test

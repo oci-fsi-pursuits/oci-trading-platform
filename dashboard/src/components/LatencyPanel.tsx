@@ -30,11 +30,10 @@ export function LatencyPanel({ latency }: LatencyPanelProps) {
           </div>
 
           {/* Percentile breakdown */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <PercentileCard label="P50" value={latency.p50} />
             <PercentileCard label="P99" value={latency.p99} />
             <PercentileCard label="P99.9" value={latency.p999} />
-            <PercentileCard label="Max" value={latency.max} />
           </div>
 
           {/* Histogram bar chart */}
