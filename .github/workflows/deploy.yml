@@ -277,6 +277,17 @@ jobs:
           echo "=== JARs in /opt/exchange/lib ==="
           ssh opc@"$EXCHANGE_IP" "ls /opt/exchange/lib/ | head -30" || true
 
+          DASHBOARD_IP="${{ steps.ips.outputs.dashboard_ip }}"
+          echo ""
+          echo "=== Nginx config (ws proxy) ==="
+          ssh opc@"$DASHBOARD_IP" "grep -A 5 'location /ws' /etc/nginx/conf.d/*.conf" || true
+          echo ""
+          echo "=== Dashboard -> Exchange connectivity test ==="
+          ssh opc@"$DASHBOARD_IP" "curl -s -o /dev/null -w 'HTTP %{http_code}' --connect-timeout 5 http://10.0.1.156:8080/ws" || true
+          echo ""
+          echo "=== Dashboard -> Exchange TCP test ==="
+          ssh opc@"$DASHBOARD_IP" "timeout 5 bash -c 'echo > /dev/tcp/10.0.1.156/8080 && echo OPEN || echo CLOSED'" || echo "CLOSED/TIMEOUT"
+
       - name: Smoke test
         run: |
           ./scripts/smoke-test.sh \
