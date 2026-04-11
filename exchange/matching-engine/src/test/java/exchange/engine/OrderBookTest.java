@@ -274,7 +274,7 @@ class OrderBookTest {
     record Fill(long restingOrderId, long aggressorOrderId, int agentId,
                 Symbol symbol, Side side, long fillPrice, long fillQuantity,
                 long restingRemaining, long aggressorRemaining,
-                long aggressorPublishNs) {}
+                long aggressorIngestNs, long aggressorPublishNs) {}
 
     record Placed(long orderId, int agentId, Symbol symbol, Side side,
                   long price, long remaining) {}
@@ -297,10 +297,10 @@ class OrderBookTest {
         public void onFill(long restingOrderId, long aggressorOrderId, int agentId,
                            Symbol symbol, Side side, long fillPrice, long fillQuantity,
                            long restingRemaining, long aggressorRemaining,
-                           long aggressorPublishNs) {
+                           long aggressorIngestNs, long aggressorPublishNs) {
             fills.add(new Fill(restingOrderId, aggressorOrderId, agentId, symbol, side,
                     fillPrice, fillQuantity, restingRemaining, aggressorRemaining,
-                    aggressorPublishNs));
+                    aggressorIngestNs, aggressorPublishNs));
         }
 
         @Override

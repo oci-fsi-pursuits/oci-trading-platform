@@ -67,7 +67,8 @@ class MarketDataDecoderTest {
                .lastFillPrice(3000 * SAT).lastFillQuantity(SAT)
                .status(OrderStatus.FILLED)
                .rejectReason(RejectReason.NONE)
-               .publishNs(1000).matchNs(1500).egressNs(2000);
+               .publishNs(1000).matchNs(1500).egressNs(2000)
+               .ingestNs(800);
 
         decoder.onFragment(buffer, 0, HEADER_LENGTH + ExecutionReportEncoder.BLOCK_LENGTH, null);
 
@@ -77,6 +78,10 @@ class MarketDataDecoderTest {
         assertTrue(json.contains("\"orderId\":42"));
         assertTrue(json.contains("\"status\":\"FILLED\""));
         assertTrue(json.contains("\"matchLatencyNs\":500"));
+        assertTrue(json.contains("\"ingestNs\":800"));
+        assertTrue(json.contains("\"publishNs\":1000"));
+        assertTrue(json.contains("\"matchNs\":1500"));
+        assertTrue(json.contains("\"e2eLatencyNs\":1200"));
     }
 
     @Test

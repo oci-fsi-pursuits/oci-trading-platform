@@ -116,7 +116,7 @@ class OrderDispatcherTest {
         public void onFill(long restingOrderId, long aggressorOrderId, int agentId,
                            Symbol symbol, Side side, long fillPrice, long fillQuantity,
                            long restingRemaining, long aggressorRemaining,
-                           long aggressorPublishNs) {
+                           long aggressorIngestNs, long aggressorPublishNs) {
             events.add("FILL:" + restingOrderId + "x" + aggressorOrderId);
         }
 

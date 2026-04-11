@@ -58,7 +58,7 @@ public final class LatencyRecorder implements FragmentHandler {
 
         long publishNs = execDecoder.publishNs();
         long matchNs = execDecoder.matchNs();
-        long ingestNs = execDecoder.publishNs(); // T2 used as proxy when T1 not available
+        long ingestNs = execDecoder.ingestNs();
         long egressNs = execDecoder.egressNs();
 
         // Only record if timestamps are valid (non-zero, positive delta)
@@ -104,7 +104,7 @@ public final class LatencyRecorder implements FragmentHandler {
         out.println("--- Matching Latency (T3-T2) ---");
         printHistogram(out, matchLatency);
 
-        out.println("--- End-to-End Latency (T4-T2) ---");
+        out.println("--- End-to-End Latency (T4-T1) ---");
         printHistogram(out, e2eLatency);
     }
 
