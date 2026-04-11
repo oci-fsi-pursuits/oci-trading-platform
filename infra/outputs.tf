@@ -80,5 +80,5 @@ output "mcp_lb_public_ip" {
 
 output "mcp_server_url" {
   description = "Public URL for the MCP server (Streamable HTTP)"
-  value       = var.deploy_mcp_lb ? "${var.mcp_certificate_id != "" ? "https" : "http"}://${module.mcp_load_balancer[0].public_ip[0].ip_address}/mcp" : "http://${module.exchange.public_ip}:3000/mcp"
+  value       = var.deploy_mcp_lb ? "https://${module.mcp_load_balancer[0].public_ip[0].ip_address}/mcp" : "http://${module.exchange.public_ip}:3000/mcp"
 }
