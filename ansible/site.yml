@@ -25,6 +25,7 @@
     exchange_jar_path: "{{ playbook_dir }}/../exchange/gateway/build/install/gateway/lib/"
     wsbridge_jar_path: "{{ playbook_dir }}/../exchange/ws-bridge/build/install/ws-bridge/lib/"
     feed_jar_path: "{{ playbook_dir }}/../exchange/market-data-feed/build/install/market-data-feed/lib/"
+    mcp_jar_path: "{{ playbook_dir }}/../exchange/mcp-server/build/install/mcp-server/lib/"
   roles:
     - exchange
 
