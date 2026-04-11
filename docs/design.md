@@ -155,7 +155,7 @@ A separate project is building a trading agent that consumes market data and exe
 
 ```
 Trading Agent (Claude/other LLM)
-    ↓ MCP (JSON-RPC 2.0 over stdio/SSE)
+    ↓ MCP (JSON-RPC 2.0 over stdio/Streamable HTTP)
 MCP Server (Java, embedded in exchange gateway)
     ↓ Aeron IPC
 Matching Engine
@@ -195,7 +195,7 @@ The MCP server is a lightweight adapter layer within the exchange gateway that t
 ### Transport
 
 - **Local agents (same host):** stdio transport — lowest latency, no network overhead
-- **Remote agents:** SSE (Server-Sent Events) over HTTP — compatible with remote Claude Code agents and other MCP clients
+- **Remote agents:** Streamable HTTP over HTTPS — current MCP spec (2025-03-26), compatible with Claude Code and other MCP clients. TLS terminates at OCI Load Balancer. Multi-agent support via pre-issued Bearer tokens with per-agent state isolation.
 
 ### Implementation
 
@@ -329,7 +329,7 @@ This separation means the trading agent doesn't need to know anything about Aero
 | Latency Metrics | HdrHistogram (P50/P99/P999) |
 | Infrastructure | OCI Bare Metal (BM.Optimized3.36 + BM.HPC.E5), Cluster Network (RDMA/RoCE v2) |
 | IaC | Terraform (provisioning) + Ansible (configuration + deployment) |
-| Agent Interface | MCP Server (JSON-RPC 2.0 over stdio/SSE) |
+| Agent Interface | MCP Server (JSON-RPC 2.0 over stdio/Streamable HTTP) |
 | Build | Gradle, Java 21+ |
 | Deployment | Fat JAR + systemd on bare metal (Ansible-managed) |
 

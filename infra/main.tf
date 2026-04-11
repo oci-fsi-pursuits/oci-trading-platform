@@ -88,3 +88,17 @@ module "dashboard" {
   instance_name    = "machu-picchu-dashboard"
   tags             = local.tags
 }
+
+# --- MCP Load Balancer ---
+
+module "mcp_load_balancer" {
+  source = "./modules/load-balancer"
+  count  = var.deploy_mcp_lb ? 1 : 0
+
+  compartment_ocid = var.compartment_ocid
+  subnet_id        = module.networking.exchange_subnet_id
+  backend_ip       = module.exchange.private_ip
+  backend_port     = 3000
+  certificate_id   = var.mcp_certificate_id
+  tags             = local.tags
+}

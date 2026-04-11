@@ -33,20 +33,67 @@ public final class McpProtocol {
     private static final Gson GSON = new Gson();
 
     private final ExchangeClient exchange;
-    private final AgentState agent;
+    private final AgentState agent;         // default agent (stdio transport)
+    private final AgentStateManager agentManager; // multi-agent (HTTP transport), may be null
     private final McpTransport transport;
 
     // Latest market data cache
     private final ConcurrentHashMap<Symbol, MarketSnapshot> marketData = new ConcurrentHashMap<>();
 
+    /** Single-agent constructor (stdio backward compat). */
     public McpProtocol(ExchangeClient exchange, AgentState agent, McpTransport transport) {
         this.exchange = exchange;
         this.agent = agent;
+        this.agentManager = null;
+        this.transport = transport;
+    }
+
+    /** Multi-agent constructor (HTTP transport). */
+    public McpProtocol(ExchangeClient exchange, AgentStateManager agentManager, McpTransport transport) {
+        this.exchange = exchange;
+        this.agent = null;
+        this.agentManager = agentManager;
         this.transport = transport;
     }
 
     /**
-     * Handle an incoming JSON-RPC 2.0 message.
+     * Handle a JSON-RPC 2.0 request and return the full JSON-RPC response.
+     * Used by StreamableHttpTransport for synchronous request/response.
+     */
+    public JsonObject handleRequest(JsonObject msg, AgentState requestAgent) {
+        String method = msg.has("method") ? msg.get("method").getAsString() : null;
+        JsonElement id = msg.get("id");
+
+        if (method == null) return null;
+
+        try {
+            JsonObject result = dispatchMethod(method, msg, requestAgent);
+
+            if (result != null && id != null) {
+                JsonObject response = new JsonObject();
+                response.addProperty("jsonrpc", "2.0");
+                response.add("id", id);
+                response.add("result", result);
+                return response;
+            }
+            return null; // notification, no response
+        } catch (Exception e) {
+            if (id != null) {
+                JsonObject response = new JsonObject();
+                response.addProperty("jsonrpc", "2.0");
+                response.add("id", id);
+                JsonObject error = new JsonObject();
+                error.addProperty("code", -32603);
+                error.addProperty("message", e.getMessage());
+                response.add("error", error);
+                return response;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Handle an incoming JSON-RPC 2.0 message (stdio transport, uses default agent).
      */
     public void handleMessage(JsonObject msg) {
         String method = msg.has("method") ? msg.get("method").getAsString() : null;
@@ -55,19 +102,7 @@ public final class McpProtocol {
         if (method == null) return;
 
         try {
-            JsonObject result = switch (method) {
-                case "initialize" -> handleInitialize(msg);
-                case "initialized" -> null; // notification, no response
-                case "tools/list" -> handleToolsList();
-                case "tools/call" -> handleToolsCall(msg);
-                case "resources/list" -> handleResourcesList();
-                case "resources/read" -> handleResourcesRead(msg);
-                case "ping" -> new JsonObject();
-                default -> {
-                    System.err.println("Unknown method: " + method);
-                    yield null;
-                }
-            };
+            JsonObject result = dispatchMethod(method, msg, agent);
 
             if (result != null && id != null) {
                 sendResponse(id, result);
@@ -77,6 +112,22 @@ public final class McpProtocol {
                 sendError(id, -32603, e.getMessage());
             }
         }
+    }
+
+    private JsonObject dispatchMethod(String method, JsonObject msg, AgentState requestAgent) {
+        return switch (method) {
+            case "initialize" -> handleInitialize(msg);
+            case "initialized" -> null;
+            case "tools/list" -> handleToolsList();
+            case "tools/call" -> handleToolsCall(msg, requestAgent);
+            case "resources/list" -> handleResourcesList();
+            case "resources/read" -> handleResourcesRead(msg, requestAgent);
+            case "ping" -> new JsonObject();
+            default -> {
+                System.err.println("Unknown method: " + method);
+                yield null;
+            }
+        };
     }
 
     // --- MCP Lifecycle ---
@@ -145,18 +196,18 @@ public final class McpProtocol {
         return result;
     }
 
-    private JsonObject handleToolsCall(JsonObject msg) {
+    private JsonObject handleToolsCall(JsonObject msg, AgentState requestAgent) {
         JsonObject params = msg.getAsJsonObject("params");
         String toolName = params.get("name").getAsString();
         JsonObject args = params.has("arguments") ? params.getAsJsonObject("arguments") : new JsonObject();
 
         String content = switch (toolName) {
-            case "submit_order" -> callSubmitOrder(args);
-            case "cancel_order" -> callCancelOrder(args);
+            case "submit_order" -> callSubmitOrder(args, requestAgent);
+            case "cancel_order" -> callCancelOrder(args, requestAgent);
             case "get_order_book" -> callGetOrderBook(args);
-            case "get_positions" -> callGetPositions();
-            case "get_account" -> callGetAccount();
-            case "get_open_orders" -> callGetOpenOrders();
+            case "get_positions" -> callGetPositions(requestAgent);
+            case "get_account" -> callGetAccount(requestAgent);
+            case "get_open_orders" -> callGetOpenOrders(requestAgent);
             default -> "{\"error\": \"Unknown tool: " + toolName + "\"}";
         };
 
@@ -170,7 +221,7 @@ public final class McpProtocol {
         return result;
     }
 
-    private String callSubmitOrder(JsonObject args) {
+    private String callSubmitOrder(JsonObject args, AgentState agent) {
         Symbol symbol = parseSymbol(args.get("symbol").getAsString());
         Side side = args.get("side").getAsString().equalsIgnoreCase("BUY") ? Side.BUY : Side.SELL;
         OrderType orderType = args.get("type").getAsString().equalsIgnoreCase("MARKET")
@@ -209,7 +260,7 @@ public final class McpProtocol {
         ));
     }
 
-    private String callCancelOrder(JsonObject args) {
+    private String callCancelOrder(JsonObject args, AgentState agent) {
         long orderId = args.get("order_id").getAsLong();
         Symbol symbol = parseSymbol(args.get("symbol").getAsString());
 
@@ -241,7 +292,7 @@ public final class McpProtocol {
         ));
     }
 
-    private String callGetPositions() {
+    private String callGetPositions(AgentState agent) {
         JsonObject result = new JsonObject();
         for (var entry : agent.positions().entrySet()) {
             Symbol sym = entry.getKey();
@@ -265,7 +316,7 @@ public final class McpProtocol {
         return GSON.toJson(result);
     }
 
-    private String callGetAccount() {
+    private String callGetAccount(AgentState agent) {
         long totalUnrealized = 0;
         for (var entry : agent.positions().entrySet()) {
             MarketSnapshot snap = marketData.get(entry.getKey());
@@ -283,7 +334,7 @@ public final class McpProtocol {
         ));
     }
 
-    private String callGetOpenOrders() {
+    private String callGetOpenOrders(AgentState agent) {
         JsonArray orders = new JsonArray();
         for (var order : agent.openOrders().values()) {
             JsonObject o = new JsonObject();
@@ -319,7 +370,7 @@ public final class McpProtocol {
         return result;
     }
 
-    private JsonObject handleResourcesRead(JsonObject msg) {
+    private JsonObject handleResourcesRead(JsonObject msg, AgentState requestAgent) {
         JsonObject params = msg.getAsJsonObject("params");
         String uri = params.get("uri").getAsString();
 
@@ -330,7 +381,7 @@ public final class McpProtocol {
             args.addProperty("symbol", symbolStr);
             content = callGetOrderBook(args);
         } else if ("exchange://account".equals(uri)) {
-            content = callGetAccount();
+            content = callGetAccount(requestAgent);
         } else {
             content = "{\"error\": \"Unknown resource: " + uri + "\"}";
         }
@@ -350,16 +401,19 @@ public final class McpProtocol {
 
     void onExecutionReport(ExecutionReportDecoder exec) {
         int agentId = exec.agentId();
-        if (agentId != agent.agentId()) return;
+
+        // Find the agent state for this execution report
+        AgentState targetAgent = resolveAgent(agentId);
+        if (targetAgent == null) return;
 
         OrderStatus status = exec.status();
         long orderId = exec.orderId();
 
         if (status == OrderStatus.FILLED || status == OrderStatus.PARTIALLY_FILLED) {
-            agent.onFill(orderId, exec.symbol(), exec.side(),
+            targetAgent.onFill(orderId, exec.symbol(), exec.side(),
                     exec.lastFillPrice(), exec.lastFillQuantity(), exec.remainingQuantity());
 
-            sendNotification("notifications/message", Map.of(
+            sendNotificationToAgent(agentId, "notifications/message", Map.of(
                     "type", "order_filled",
                     "order_id", orderId,
                     "symbol", exec.symbol().name(),
@@ -370,14 +424,14 @@ public final class McpProtocol {
                     "status", status.name()
             ));
         } else if (status == OrderStatus.REJECTED) {
-            agent.onOrderRejected(orderId);
-            sendNotification("notifications/message", Map.of(
+            targetAgent.onOrderRejected(orderId);
+            sendNotificationToAgent(agentId, "notifications/message", Map.of(
                     "type", "order_rejected",
                     "order_id", orderId,
                     "reason", exec.rejectReason().name()
             ));
         } else if (status == OrderStatus.NEW) {
-            sendNotification("notifications/message", Map.of(
+            sendNotificationToAgent(agentId, "notifications/message", Map.of(
                     "type", "order_placed",
                     "order_id", orderId,
                     "symbol", exec.symbol().name(),
@@ -387,20 +441,59 @@ public final class McpProtocol {
     }
 
     void onCancelAck(CancelAckDecoder ack) {
-        agent.onCancelAck(ack.orderId());
-        sendNotification("notifications/message", Map.of(
+        // CancelAck doesn't carry agentId; use default agent for stdio,
+        // or broadcast to all for HTTP (agents ignore unknown orderIds)
+        if (agent != null) {
+            agent.onCancelAck(ack.orderId());
+        }
+
+        JsonObject notification = new JsonObject();
+        notification.addProperty("jsonrpc", "2.0");
+        notification.addProperty("method", "notifications/message");
+        notification.add("params", GSON.toJsonTree(Map.of(
                 "type", "order_cancelled",
                 "order_id", ack.orderId(),
                 "symbol", ack.symbol().name()
-        ));
+        )));
+        transport.send(notification);
     }
 
     void onCancelReject(CancelRejectDecoder reject) {
-        sendNotification("notifications/message", Map.of(
+        JsonObject notification = new JsonObject();
+        notification.addProperty("jsonrpc", "2.0");
+        notification.addProperty("method", "notifications/message");
+        notification.add("params", GSON.toJsonTree(Map.of(
                 "type", "cancel_rejected",
                 "order_id", reject.orderId(),
                 "reason", reject.reason().name()
-        ));
+        )));
+        transport.send(notification);
+    }
+
+    /**
+     * Resolve agent by ID: checks multi-agent manager first, falls back to default.
+     */
+    private AgentState resolveAgent(int agentId) {
+        if (agentManager != null) {
+            return agentManager.getByAgentId(agentId).orElse(null);
+        }
+        return (agent != null && agent.agentId() == agentId) ? agent : null;
+    }
+
+    /**
+     * Route notification to the correct agent's transport stream.
+     */
+    private void sendNotificationToAgent(int agentId, String method, Map<String, Object> data) {
+        JsonObject notification = new JsonObject();
+        notification.addProperty("jsonrpc", "2.0");
+        notification.addProperty("method", method);
+        notification.add("params", GSON.toJsonTree(data));
+
+        if (transport instanceof StreamableHttpTransport httpTransport) {
+            httpTransport.sendToAgentId(agentId, notification);
+        } else {
+            transport.send(notification);
+        }
     }
 
     void onMarketData(MarketDataSnapshotDecoder md) {
@@ -430,14 +523,6 @@ public final class McpProtocol {
         error.addProperty("message", message);
         response.add("error", error);
         transport.send(response);
-    }
-
-    private void sendNotification(String method, Map<String, Object> data) {
-        JsonObject notification = new JsonObject();
-        notification.addProperty("jsonrpc", "2.0");
-        notification.addProperty("method", method);
-        notification.add("params", GSON.toJsonTree(data));
-        transport.send(notification);
     }
 
     private static Symbol parseSymbol(String s) {
