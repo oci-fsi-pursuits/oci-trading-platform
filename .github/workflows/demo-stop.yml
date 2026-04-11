@@ -102,6 +102,19 @@ jobs:
         env:
           TF_VAR_region: ${{ steps.env-config.outputs.region }}
 
+      - name: Validate state has resources
+        working-directory: infra
+        run: |
+          RESOURCE_COUNT=$(terraform state list 2>/dev/null | wc -l | tr -d ' ')
+          echo "Resources in state: $RESOURCE_COUNT"
+          terraform state list 2>/dev/null || true
+          if [ "$RESOURCE_COUNT" -eq 0 ]; then
+            echo "::error::Terraform state is empty — nothing to destroy. This usually means the workflow is running against the wrong state backend (e.g. on a fork instead of the upstream repo where the infrastructure was deployed)."
+            exit 1
+          fi
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
+
       - name: Terraform Destroy
         working-directory: infra
         run: |
@@ -130,6 +143,7 @@ jobs:
             echo "| Detail | Value |"
             echo "|--------|-------|"
             echo "| Environment | \`${ENVIRONMENT}\` |"
+            echo "| Repository | \`${{ github.repository }}\` |"
             echo "| Triggered by | \`${{ github.actor }}\` |"
             echo "| Time | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
           } >> "$GITHUB_STEP_SUMMARY"
