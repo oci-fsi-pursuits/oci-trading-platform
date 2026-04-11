@@ -191,6 +191,8 @@ jobs:
           echo "dashboard_url=$(jq -r '.dashboard_url.value' /tmp/tf-outputs.json)" >> "$GITHUB_OUTPUT"
           LOADGEN=$(jq -r '.loadgen_public_ip.value // empty' /tmp/tf-outputs.json)
           echo "loadgen_ip=${LOADGEN}" >> "$GITHUB_OUTPUT"
+          MCP_URL=$(jq -r '.mcp_server_url.value // empty' /tmp/tf-outputs.json)
+          echo "mcp_url=${MCP_URL:-http://$(jq -r '.exchange_public_ip.value' /tmp/tf-outputs.json):3000/mcp}" >> "$GITHUB_OUTPUT"
 
       - name: Wait for SSH on all hosts
         run: |
@@ -307,6 +309,7 @@ jobs:
             const env = process.env.ENVIRONMENT;
             const dashUrl = '${{ steps.ips.outputs.dashboard_url }}';
             const exchangeIp = '${{ steps.ips.outputs.exchange_ip }}';
+            const mcpUrl = '${{ steps.ips.outputs.mcp_url }}';
             const status = '${{ job.status }}';
             const icon = status === 'success' ? ':white_check_mark:' : ':x:';
             const sha = context.sha.substring(0, 7);
@@ -318,7 +321,7 @@ jobs:
               '|----------|-------|',
               `| Dashboard | ${dashUrl} |`,
               `| Exchange | \`${exchangeIp}\` |`,
-              `| MCP Server | \`http://${exchangeIp}:3000/sse\` |`,
+              `| MCP Server | \`${mcpUrl}\` |`,
               `| Environment | \`${env}\` |`,
               `| Region | \`${{ steps.env-config.outputs.region }}\` |`,
               `| Shape overrides | \`${{ steps.shape-overrides.outputs.tf_extra_vars || 'none' }}\` |`,
