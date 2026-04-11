@@ -102,17 +102,33 @@ jobs:
         env:
           TF_VAR_region: ${{ steps.env-config.outputs.region }}
 
+      - name: Debug S3 state backend
+        run: |
+          S3_ENDPOINT="https://oraclejamescalise.compat.objectstorage.us-phoenix-1.oraclecloud.com"
+          BUCKET="machu-picchu-tfstate"
+          KEY="${ENVIRONMENT}/terraform.tfstate"
+          echo "=== Listing state files in bucket ==="
+          aws s3 ls "s3://${BUCKET}/" --endpoint-url "${S3_ENDPOINT}" --recursive 2>&1 || echo "FAILED to list bucket"
+          echo ""
+          echo "=== Checking state file: ${KEY} ==="
+          aws s3 ls "s3://${BUCKET}/${KEY}" --endpoint-url "${S3_ENDPOINT}" 2>&1 || echo "State file NOT FOUND"
+          echo ""
+          echo "=== Downloading state to check contents ==="
+          aws s3 cp "s3://${BUCKET}/${KEY}" /tmp/remote-state.json --endpoint-url "${S3_ENDPOINT}" 2>&1 || echo "FAILED to download state"
+          if [ -f /tmp/remote-state.json ]; then
+            echo "State file size: $(wc -c < /tmp/remote-state.json) bytes"
+            echo "Resource count in file: $(python3 -c "import json; d=json.load(open('/tmp/remote-state.json')); print(len(d.get('resources',[])))" 2>/dev/null || echo 'parse error')"
+          fi
+
       - name: Validate state has resources
         working-directory: infra
         run: |
-          echo "=== Attempting to read terraform state ==="
-          terraform state list > /tmp/state-list.txt 2>&1 || true
-          cat /tmp/state-list.txt
-          RESOURCE_COUNT=$(grep -c '^[a-z]' /tmp/state-list.txt 2>/dev/null || echo "0")
-          echo ""
+          echo "=== Terraform state list ==="
+          terraform state list 2>&1 || true
+          RESOURCE_COUNT=$(terraform state list 2>/dev/null | wc -l | tr -d ' ')
           echo "Resources in state: $RESOURCE_COUNT"
-          if [ "$RESOURCE_COUNT" -eq 0 ]; then
-            echo "::error::Terraform state is empty or unreadable — nothing to destroy. Check S3 backend credentials and bucket access."
+          if [ "$RESOURCE_COUNT" = "0" ]; then
+            echo "::error::Terraform state is empty — nothing to destroy."
             exit 1
           fi
         env:
