@@ -29,6 +29,10 @@
     extra_opts: [--strip-components=1]
   when: java_check.rc != 0
 
+- name: Verify Java binary exists
+  ansible.builtin.command: /opt/java/bin/java -version
+  changed_when: false
+
 - name: Set JAVA_HOME globally
   ansible.builtin.copy:
     dest: /etc/profile.d/java.sh
