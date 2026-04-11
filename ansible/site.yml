@@ -33,6 +33,8 @@
   become: true
   ignore_unreachable: true
   ignore_errors: true
+  vars:
+    loadgen_jar_path: "{{ playbook_dir }}/../exchange/load-generator/build/install/load-generator/lib/"
   roles:
     - load-gen
 
