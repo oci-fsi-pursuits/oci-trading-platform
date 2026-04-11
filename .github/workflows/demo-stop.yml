@@ -30,7 +30,7 @@ on:
         type: string
 
 concurrency:
-  group: demo-${{ inputs.environment }}
+  group: deploy-${{ inputs.environment }}
   cancel-in-progress: false
 
 permissions:
