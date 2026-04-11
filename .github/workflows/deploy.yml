@@ -224,7 +224,7 @@ jobs:
 
       # --- Step 2: Build ---
       - name: Build exchange
-        run: ./gradlew clean build -x test
+        run: ./gradlew clean installDist -x test
 
       - name: Build dashboard
         working-directory: dashboard
