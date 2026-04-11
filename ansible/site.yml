@@ -5,6 +5,7 @@
 - name: Base OS tuning (all hosts)
   hosts: all
   become: true
+  ignore_unreachable: true
   roles:
     - base
     - java
