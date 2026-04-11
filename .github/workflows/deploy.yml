@@ -188,9 +188,43 @@ jobs:
           LOADGEN=$(jq -r '.loadgen_public_ip.value // empty' /tmp/tf-outputs.json)
           echo "loadgen_ip=${LOADGEN}" >> "$GITHUB_OUTPUT"
 
+      - name: Wait for SSH on all hosts
+        run: |
+          wait_for_ssh() {
+            local host="$1"
+            local label="$2"
+            local max=30
+            local i=0
+            echo "Waiting for SSH on ${label} (${host})..."
+            while [ $i -lt $max ]; do
+              if ssh -o ConnectTimeout=5 -o BatchMode=yes opc@"${host}" true 2>/dev/null; then
+                echo "  ${label} SSH-ready after $((i * 10))s"
+                return 0
+              fi
+              i=$((i + 1))
+              sleep 10
+            done
+            echo "::warning::${label} (${host}) not SSH-ready after 300s"
+            return 1
+          }
+
+          OK=true
+          wait_for_ssh "${{ steps.ips.outputs.exchange_ip }}" "exchange" || OK=false
+          wait_for_ssh "${{ steps.ips.outputs.dashboard_ip }}" "dashboard" || OK=false
+
+          LOADGEN_IP="${{ steps.ips.outputs.loadgen_ip }}"
+          if [ -n "$LOADGEN_IP" ]; then
+            wait_for_ssh "$LOADGEN_IP" "loadgen" || echo "::warning::Loadgen not reachable; continuing without it"
+          fi
+
+          if [ "$OK" != "true" ]; then
+            echo "::error::Required hosts not SSH-ready"
+            exit 1
+          fi
+
       # --- Step 2: Build ---
       - name: Build exchange
-        run: ./gradlew clean build -x test
+        run: ./gradlew clean installDist -x test
 
       - name: Build dashboard
         working-directory: dashboard
@@ -220,6 +254,39 @@ jobs:
       # --- Step 4: Smoke test ---
       - name: Wait for services
         run: sleep 30
+
+      - name: Service diagnostics
+        if: always()
+        run: |
+          EXCHANGE_IP="${{ steps.ips.outputs.exchange_ip }}"
+          echo "=== Exchange service status ==="
+          ssh opc@"$EXCHANGE_IP" "sudo systemctl status exchange --no-pager -l" || true
+          echo ""
+          echo "=== WS bridge service status ==="
+          ssh opc@"$EXCHANGE_IP" "sudo systemctl status ws-bridge --no-pager -l" || true
+          echo ""
+          echo "=== Exchange logs (last 30 lines) ==="
+          ssh opc@"$EXCHANGE_IP" "sudo tail -30 /var/log/exchange/exchange.log" || true
+          echo ""
+          echo "=== WS bridge logs (last 30 lines) ==="
+          ssh opc@"$EXCHANGE_IP" "sudo tail -30 /var/log/exchange/ws-bridge.log" || true
+          echo ""
+          echo "=== Port 8080 listeners ==="
+          ssh opc@"$EXCHANGE_IP" "sudo ss -tlnp | grep 8080" || true
+          echo ""
+          echo "=== JARs in /opt/exchange/lib ==="
+          ssh opc@"$EXCHANGE_IP" "ls /opt/exchange/lib/ | head -30" || true
+
+          DASHBOARD_IP="${{ steps.ips.outputs.dashboard_ip }}"
+          echo ""
+          echo "=== Nginx config (ws proxy) ==="
+          ssh opc@"$DASHBOARD_IP" "grep -A 5 'location /ws' /etc/nginx/conf.d/*.conf" || true
+          echo ""
+          echo "=== Dashboard -> Exchange connectivity test ==="
+          ssh opc@"$DASHBOARD_IP" "curl -s -o /dev/null -w 'HTTP %{http_code}' --connect-timeout 5 http://10.0.1.156:8080/ws" || true
+          echo ""
+          echo "=== Dashboard -> Exchange TCP test ==="
+          ssh opc@"$DASHBOARD_IP" "timeout 5 bash -c 'echo > /dev/tcp/10.0.1.156/8080 && echo OPEN || echo CLOSED'" || echo "CLOSED/TIMEOUT"
 
       - name: Smoke test
         run: |

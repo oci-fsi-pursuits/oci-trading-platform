@@ -8,6 +8,11 @@
     enabled: false
   ignore_errors: true
 
+- name: Disable broken ksplice repo if present
+  ansible.builtin.command:
+    cmd: dnf config-manager --set-disabled ol9_ksplice
+  ignore_errors: true
+
 - name: Enable EPEL repository
   ansible.builtin.dnf:
     name: oracle-epel-release-el{{ ansible_distribution_major_version }}
