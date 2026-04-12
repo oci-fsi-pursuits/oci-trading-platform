@@ -175,9 +175,17 @@ jobs:
       - name: Terraform Apply
         working-directory: infra
         run: |
+          # One-time: force-replace the MCP LB to clear orphaned resources
+          # left by partial applies (listeners, certs, rule sets not in state).
+          # Remove -replace flag after the next successful deploy.
+          REPLACE_FLAGS=""
+          if terraform state show 'module.mcp_load_balancer[0].oci_load_balancer_load_balancer.mcp' >/dev/null 2>&1; then
+            REPLACE_FLAGS="-replace=module.mcp_load_balancer[0].oci_load_balancer_load_balancer.mcp"
+          fi
           terraform apply \
             -var-file="envs/$ENVIRONMENT/terraform.tfvars" \
             ${{ steps.shape-overrides.outputs.tf_extra_vars }} \
+            $REPLACE_FLAGS \
             -auto-approve -input=false
           terraform output -json > /tmp/tf-outputs.json
         env:
