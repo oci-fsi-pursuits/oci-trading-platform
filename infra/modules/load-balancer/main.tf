@@ -72,13 +72,9 @@ resource "oci_load_balancer_certificate" "mcp_self_signed" {
   count = var.certificate_id == "" ? 1 : 0
 
   load_balancer_id   = oci_load_balancer_load_balancer.mcp.id
-  certificate_name   = "machu-picchu-mcp-tls"
+  certificate_name   = "machu_picchu_mcp_tls"
   public_certificate = tls_self_signed_cert.mcp[0].cert_pem
   private_key        = tls_private_key.mcp[0].private_key_pem
-
-  lifecycle {
-    create_before_destroy = true
-  }
 }
 
 # --- HTTPS Listener (always created) ---
@@ -114,7 +110,7 @@ resource "oci_load_balancer_listener" "http" {
 # Always redirect HTTP to HTTPS
 resource "oci_load_balancer_rule_set" "redirect_to_https" {
   load_balancer_id = oci_load_balancer_load_balancer.mcp.id
-  name             = "redirect-to-https"
+  name             = "redirect_to_https"
 
   items {
     action      = "REDIRECT"
