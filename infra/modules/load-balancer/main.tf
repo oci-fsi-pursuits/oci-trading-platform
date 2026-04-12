@@ -82,7 +82,7 @@ resource "oci_load_balancer_certificate" "mcp_self_signed" {
 
 resource "oci_load_balancer_listener" "https" {
   load_balancer_id         = oci_load_balancer_load_balancer.mcp.id
-  name                     = "mcp-https-listener"
+  name                     = "mcp_https_listener"
   default_backend_set_name = oci_load_balancer_backend_set.mcp.name
   port                     = 443
   protocol                 = "HTTP"
