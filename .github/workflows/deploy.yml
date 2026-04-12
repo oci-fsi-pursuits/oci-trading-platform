@@ -172,20 +172,34 @@ jobs:
         env:
           TF_VAR_region: ${{ steps.env-config.outputs.region }}
 
+      - name: Cleanup orphaned LB resources
+        working-directory: infra
+        run: |
+          # One-time: delete LB resources orphaned by partial Terraform applies.
+          # These exist in OCI but not in Terraform state, blocking clean applies.
+          # Remove this step after the next successful deploy.
+          pip install -q oci-cli
+          LB_ID=$(terraform state show 'module.mcp_load_balancer[0].oci_load_balancer_load_balancer.mcp' 2>/dev/null \
+            | grep '^\s*id\s*=' | head -1 | sed 's/.*= *"//;s/".*//' || true)
+          if [ -n "$LB_ID" ]; then
+            echo "Cleaning orphaned resources on LB: $LB_ID"
+            oci lb listener delete --load-balancer-id "$LB_ID" --listener-name "mcp-https-listener" --force --wait-for-state SUCCEEDED --wait-for-state FAILED 2>/dev/null || true
+            oci lb listener delete --load-balancer-id "$LB_ID" --listener-name "mcp_https_listener" --force --wait-for-state SUCCEEDED --wait-for-state FAILED 2>/dev/null || true
+            oci lb certificate delete --load-balancer-id "$LB_ID" --certificate-name "machu-picchu-mcp-tls" --force --wait-for-state SUCCEEDED --wait-for-state FAILED 2>/dev/null || true
+            oci lb rule-set delete --load-balancer-id "$LB_ID" --rule-set-name "redirect-to-https" --force --wait-for-state SUCCEEDED --wait-for-state FAILED 2>/dev/null || true
+            echo "Cleanup complete"
+          else
+            echo "No LB in state — skipping cleanup"
+          fi
+        env:
+          TF_VAR_region: ${{ steps.env-config.outputs.region }}
+
       - name: Terraform Apply
         working-directory: infra
         run: |
-          # One-time: force-replace the MCP LB to clear orphaned resources
-          # left by partial applies (listeners, certs, rule sets not in state).
-          # Remove -replace flag after the next successful deploy.
-          REPLACE_FLAGS=""
-          if terraform state show 'module.mcp_load_balancer[0].oci_load_balancer_load_balancer.mcp' >/dev/null 2>&1; then
-            REPLACE_FLAGS="-replace=module.mcp_load_balancer[0].oci_load_balancer_load_balancer.mcp"
-          fi
           terraform apply \
             -var-file="envs/$ENVIRONMENT/terraform.tfvars" \
             ${{ steps.shape-overrides.outputs.tf_extra_vars }} \
-            $REPLACE_FLAGS \
             -auto-approve -input=false
           terraform output -json > /tmp/tf-outputs.json
         env:
